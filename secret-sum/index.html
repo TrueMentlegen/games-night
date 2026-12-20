@@ -175,6 +175,11 @@ function applyAct(G,act,who){
     if(G.phase!=='over'||G.match.matchWinner) return 'There is no next game to start.';
     Object.assign(G,newG(G.match)); return null;
   }
+  if(act.type==='replay'){
+    if(who!=='A') return 'Only the host starts the replay.';
+    if(G.phase!=='tie') return 'There is nothing to replay.';
+    Object.assign(G,newG(G.match,'Replay: make new secret equations. The tied game did not count.')); return null;
+  }
   if(!nineOk(act.cells)) return 'That move was not understood.';
   if(act.type==='secret'){
     if(G.phase!=='make'||G.secrets[who]) return 'Your secret is already locked in.';
@@ -202,7 +207,7 @@ function resolveRound(G){
     } else { G.hist[p].push({skip:true}); solved[p]=false }
   }
   G.pending={A:null,B:null};
-  if(solved.A&&solved.B) Object.assign(G,newG(G.match,'You both solved it in the same round, so the game is replayed with new secret equations. It does not count.'));
+  if(solved.A&&solved.B){ G.phase='tie'; G.deadline=null }
   else if(solved.A||solved.B) endGame(G,solved.A?'A':'B','solve');
   else { G.round++; G.deadline=G.match.timed?Date.now()+GUESS_MS:null }
 }
@@ -224,7 +229,7 @@ function viewFor(G,me){
     myGuess:G.pending[me],oppPending:!!G.pending[o],
     myHist:G.hist[me],oppHist:G.hist[o],
     winner:G.winner?(G.winner===me?'me':'opp'):null,
-    oppSecret:G.phase==='over'?G.secrets[o]:null};
+    oppSecret:G.phase==='over'||G.phase==='tie'?G.secrets[o]:null};
 }
 
 /* ======================= APP STATE ======================= */
@@ -236,7 +241,7 @@ let prac={phase:'make',secret:null,hist:[]};
 let online={mode:'menu',code:'',typed:'',msg:'',ping:'',role:'',set:{timed:true,best:1}};
 const net={peer:null,conn:null,timer:null,opened:false};
 let G=null, isHost=false, myRole='A', view=null, viewKey='', sent=false;
-const PROTO='secretsum-0.5';
+const PROTO='secretsum-0.5.1';
 let deadlineLocal=null;
 
 /* ======================= DRAWING HELPERS ======================= */
@@ -338,15 +343,17 @@ function gameScreen(){
   }
   const mine=`<p class="lbl"><span>Your secret</span><button class="btn small" data-a="peek">${peek?'Hide':'Peek'}</button></p>${showRow(v.mySecret,!peek)}`;
   const theirs=`<hr><p class="lbl"><span>Their guesses at your secret</span><span>${v.oppHist.length}</span></p>${hist(v.oppHist,true,'None yet.','opp')}`;
-  if(v.phase==='over'){
-    const won=v.winner==='me', mw=v.matchWinner;
+  if(v.phase==='over'||v.phase==='tie'){
+    const tie=v.phase==='tie', won=v.winner==='me', mw=v.matchWinner;
     const why=v.reason==='timeout'?(won?'Their time ran out before they locked in a secret.':'Your time ran out before you locked in a secret.')
       :`${won?'You':'They'} cracked the secret in round ${v.round}.`;
     const next=mw?`<p class="win" style="margin-top:10px">${mw==='me'?'You win the match! 🏆':'They win the match'}</p>`+
         (isHost?`<button class="btn gold full" data-a="rematch">Rematch</button>`:'<p><b>Waiting for the host to start a rematch.</b></p>')
       :isHost?`<button class="btn gold full" data-a="next">Start next game</button>`:'<p><b>Waiting for the host to start the next game.</b></p>';
-    return `${note}<section class="hero"><p class="win">${won?'You win this game! 🎉':'They win this game'}</p>
-      <p>${why}</p>${next}</section>
+    const top=tie?`<p class="win">It's a tie!</p><p>You both cracked the secret in round ${v.round}. This game doesn't count and will be replayed with new secret equations.</p>
+      ${isHost?'<button class="btn gold full" data-a="replay">Replay game</button>':'<p><b>Waiting for the host to start the replay.</b></p>'}`
+      :`<p class="win">${won?'You win this game! 🎉':'They win this game'}</p><p>${why}</p>${next}`;
+    return `${note}<section class="hero">${top}</section>
       <section class="board"><p class="lbl"><span>Their secret</span></p>${v.oppSecret?showRow(v.oppSecret,false):'<p class="empty">They never locked one in.</p>'}
       <p class="lbl"><span>Your secret</span></p>${v.mySecret?showRow(v.mySecret,false):'<p class="empty">You never locked one in.</p>'}
       <hr><p class="lbl"><span>Your guesses</span></p>${hist(v.myHist,true,'None.','myEnd')}
@@ -512,6 +519,7 @@ document.addEventListener('click',e=>{
   else if(a==='ostart'&&online.role==='host') startOnline();
   else if(a==='set'){ online.set[b.dataset.k2]=b.dataset.k2==='timed'?b.dataset.v==='true':+b.dataset.v; render() }
   else if(a==='next'&&isHost&&G) hostApply({type:'next'},myRole);
+  else if(a==='replay'&&isHost&&G) hostApply({type:'replay'},myRole);
   else if(a==='rematch'&&isHost&&G&&G.match.matchWinner){ backToLobby(); sendMsg({t:'lobby'}) }
   else if(a==='oping'){ sendMsg({t:'ping',n:performance.now()}); online.ping='Sent…'; render() }
   else if(a==='oretry'){ online.mode='menu'; screen='menu'; render() }
