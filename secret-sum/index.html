@@ -1,1 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Secret Sum</title>
+<meta name="claude:search" content="Secret Sum is a phone-friendly two-player hidden equation guessing game. Each player builds a valid nine-cell secret equation, then both guess each other's equation at the same time with red, yellow and green clues per cell, like a maths version of a word-guessing game. Play online with a room code or practise solo. Dark midnight look with glowing tiles and an on-screen keypad.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef0fb,#0c1230);--panel:light-dark(#ffffff,#161e48);--tile:light-dark(#dfe3f7,#222c63);--ink:light-dark(#121735,#eef1ff);--soft:light-dark(#4a5280,#a9b2e6);--gold:#f5c542;--good:light-dark(#11804a,#3ddc84);--bad:light-dark(#c2283a,#ff6b7d);--R:#c93b4f;--Y:#e0ad1f;--G:#23a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer;border:0}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:560px;margin:0 auto;padding:20px 14px 32px}
+header{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap}
+header h1{margin:0;font-size:36px;line-height:1.05;font-weight:800}
+header h1 span{color:var(--gold)}
+.sub{margin:6px 0 0;color:var(--soft);font-size:15px;width:100%}
+.board{margin-top:18px;background:var(--panel);border-radius:20px;padding:16px 12px;box-shadow:0 10px 30px #0004}
+.lbl{font-size:14px;color:var(--soft);margin:0 0 6px;display:flex;justify-content:space-between;gap:8px}
+.row{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.cell{aspect-ratio:3/4;border-radius:10px;background:var(--tile);font-size:clamp(18px,6vw,30px);font-weight:600;display:grid;place-items:center;border:2px solid transparent;transition:transform .12s}
+.mini{gap:4px;margin-bottom:4px}
+.mini .cell{aspect-ratio:1;border-radius:6px;font-size:clamp(13px,3.6vw,18px)}
+.cell.sym{color:var(--gold)}
+.cell.sel{border-color:var(--gold);transform:translateY(-3px)}
+.cell.hid{color:var(--soft)}
+.cell.r,.cell.y,.cell.g{color:#fff;animation:flip .35s both}
+.cell.r{background:var(--R)}.cell.y{background:var(--Y);color:#1d1600}.cell.g{background:var(--G)}
+@keyframes flip{from{transform:rotateX(90deg)}to{transform:none}}
+.hist{max-height:40vh;overflow-y:auto;margin:6px 0 4px}
+hr{border:0;border-top:1px solid var(--tile);margin:12px 0}
+.status{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--tile);min-height:52px}
+.status b{display:block;font-size:17px}
+.status.ok b{color:var(--good)}.status.no b{color:var(--bad)}
+.status small{display:block;color:var(--soft);font-size:14px;margin-top:2px}
+.key{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:8px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.empty{color:var(--soft);font-size:14px;margin:4px 0 8px}
+.pad{margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.pad button{min-height:52px;border-radius:12px;background:var(--panel);font-size:22px;font-weight:600;box-shadow:0 3px 0 #0003}
+.pad button:active{transform:translateY(2px);box-shadow:none}
+.pad .s{color:var(--gold)}
+.pad .w{font-size:16px}
+.act{margin-top:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px}
+.btn{min-height:52px;border-radius:12px;font-weight:600;font-size:17px;background:var(--panel);padding:0 14px}
+.btn.gold{background:var(--gold);color:#1a1400}
+.btn.full{width:100%;margin-top:10px}
+.btn.small{min-height:44px;font-size:15px;border-radius:10px}
+.note{margin-top:14px;color:var(--soft);font-size:14px}
+.hero{margin-top:18px;background:var(--panel);border-radius:20px;padding:20px 16px}
+.hero h2{margin:0 0 6px;font-size:26px;line-height:1.1}
+.hero p{margin:6px 0}
+.roomcode{font-size:44px;font-weight:800;letter-spacing:.12em;color:var(--gold);text-align:center;margin:12px 0!important}
+.field{width:100%;font:inherit;font-size:28px;font-weight:700;letter-spacing:.15em;text-transform:uppercase;text-align:center;padding:10px;border-radius:12px;border:2px solid var(--tile);background:var(--bg);color:var(--ink);margin:8px 0}
+.errline{color:var(--bad);font-weight:600}
+.okline{color:var(--good);font-weight:800;font-size:24px}
+.banner{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--gold);color:#1a1400;font-weight:600}
+.win{font-size:28px;font-weight:800;margin:0}
+</style>
+<main>
+<header>
+<h1>Secret <span>Sum</span></h1>
+<div id="topbtn"></div>
+<p class="sub" id="stage"></p>
+</header>
+<div id="app"></div>
+</main>
 
+<script>
+{
+/* ======================= RULES (SPEC.md) ======================= */
+const SHOW={'+':'+','-':'−','*':'×','/':'÷','=':'=','^':'^'};
+const isSym=c=>c in SHOW;
+const ALLOWED='0123456789+-*/=^';
+const blank=()=>Array(9).fill('');
+
+const gcd=(a,b)=>{a=a<0n?-a:a;b=b<0n?-b:b;while(b){[a,b]=[b,a%b]}return a};
+const R=(n,d=1n)=>{if(d<0n){n=-n;d=-d}const g=gcd(n,d)||1n;return{n:n/g,d:d/g}};
+const add=(a,b)=>R(a.n*b.d+b.n*a.d,a.d*b.d);
+const sub=(a,b)=>R(a.n*b.d-b.n*a.d,a.d*b.d);
+const mul=(a,b)=>R(a.n*b.n,a.d*b.d);
+const div=(a,b)=>R(a.n*b.d,a.d*b.n);
+const showR=r=>r.big?'too big':(r.d===1n?r.n.toString():`${r.n}/${r.d}`);
+const BIG={big:true};
+
+function pow(b,e){
+  if(b===BIG||e===BIG){ if(b!==BIG&&(b===0n||b===1n)) return b; return BIG }
+  if(b===0n&&e===0n) throw '0^0 is not allowed';
+  if(b===0n||b===1n) return b;
+  if(Number(e)*Math.log10(Number(b))>3000) return BIG;
+  return b**e;
+}
+function evalSide(t){
+  let a=[...t];
+  for(let i=a.length-2;i>0;i-=2){ if(a[i]==='^') a.splice(i-1,3,pow(a[i-1],a[i+1])) }
+  if(a.some(x=>x===BIG)) return BIG;
+  let b=[R(a[0])];
+  for(let i=1;i<a.length;i+=2){
+    const op=a[i],v=R(a[i+1]);
+    if(op==='*') b[b.length-1]=mul(b[b.length-1],v);
+    else if(op==='/'){ if(v.n===0n) throw 'Dividing by zero is not allowed'; b[b.length-1]=div(b[b.length-1],v) }
+    else b.push(op,v);
+  }
+  let r=b[0];
+  for(let i=1;i<b.length;i+=2) r=b[i]==='+'?add(r,b[i+1]):sub(r,b[i+1]);
+  return r;
+}
+function check(c){
+  const empty=c.filter(x=>!x).length;
+  if(empty) return {ok:false,why:'Fill all 9 cells',more:`${empty} still empty`};
+  if(isSym(c[0])) return {ok:false,why:'Must start with a number',more:'No leading minus or symbol in cell 1'};
+  if(isSym(c[8])) return {ok:false,why:'Must end with a number',more:'Cell 9 is a symbol'};
+  for(let i=0;i<8;i++) if(isSym(c[i])&&isSym(c[i+1]))
+    return {ok:false,why:'Two symbols side by side',more:`Cells ${i+1} and ${i+2}`};
+  const t=[];let num='';
+  for(const x of c){ if(isSym(x)){t.push(num,x);num=''} else num+=x }
+  t.push(num);
+  for(let i=0;i<t.length;i+=2) if(t[i].length>1&&t[i][0]==='0')
+    return {ok:false,why:'No leading zeros',more:`"${t[i]}" isn't allowed (a lone 0 is fine)`};
+  if(!c.includes('=')) return {ok:false,why:'Needs at least one =',more:''};
+  const sides=[[]];
+  t.forEach((x,i)=>{ if(x==='=') sides.push([]); else sides.at(-1).push(i%2?x:BigInt(x)) });
+  let vals;
+  try{ vals=sides.map(evalSide) }catch(e){ return {ok:false,why:String(e),more:''} }
+  const txt=sides.map((s,i)=>`${s.map(x=>typeof x==='bigint'?x.toString():SHOW[x]).join('')} = ${showR(vals[i])}`).join(' · ');
+  if(vals.some(v=>v===BIG)) return {ok:false,why:'A side is too big to match',more:txt};
+  if(!vals.every(v=>v.n*vals[0].d===vals[0].n*v.d)) return {ok:false,why:'Sides are not equal',more:txt};
+  return {ok:true,why:'Valid equation ✓',more:txt};
+}
+// greens first, then yellows left to right; each copy in the secret used once
+function mark(sec,g){
+  const m=Array(9).fill('r'),left={};
+  sec.forEach((s,i)=>{ if(g[i]===s) m[i]='g'; else left[s]=(left[s]||0)+1 });
+  g.forEach((x,i)=>{ if(m[i]!=='g'&&left[x]>0){ m[i]='y'; left[x]-- } });
+  return m;
+}
+const nineOk=c=>Array.isArray(c)&&c.length===9&&c.every(x=>typeof x==='string'&&x.length===1&&ALLOWED.includes(x));
+
+/* ======================= ONLINE GAME (host is referee) ======================= */
+const other=p=>p==='A'?'B':'A';
+const newG=(replays=0,note='')=>({phase:'make',round:1,replays,note,secrets:{A:null,B:null},pending:{A:null,B:null},hist:{A:[],B:[]},winner:null});
+
+function applyAct(G,act,who){
+  if(!act||!nineOk(act.cells)) return 'That move was not understood.';
+  if(act.type==='secret'){
+    if(G.phase!=='make'||G.secrets[who]) return 'Your secret is already locked in.';
+    const c=check(act.cells); if(!c.ok) return c.why;
+    G.secrets[who]=[...act.cells]; G.note='';
+    if(G.secrets.A&&G.secrets.B){ G.phase='guess'; G.round=1 }
+    return null;
+  }
+  if(act.type==='guess'){
+    if(G.phase!=='guess') return 'It is not time to guess.';
+    if(G.pending[who]) return 'You have already guessed this round.';
+    G.pending[who]=[...act.cells];
+    if(G.pending.A&&G.pending.B) resolveRound(G);
+    return null;
+  }
+  return 'That move was not understood.';
+}
+function resolveRound(G){
+  const solved={};
+  for(const p of ['A','B']){
+    const m=mark(G.secrets[other(p)],G.pending[p]);
+    G.hist[p].push({g:G.pending[p],m});
+    solved[p]=m.every(x=>x==='g');
+  }
+  G.pending={A:null,B:null};
+  if(solved.A&&solved.B){
+    Object.assign(G,newG(G.replays+1,'You both solved it in the same round, so the game is replayed with new secret equations.'));
+  } else if(solved.A||solved.B){ G.phase='over'; G.winner=solved.A?'A':'B' }
+  else G.round++;
+}
+function viewFor(G,me){
+  const o=other(me);
+  return {phase:G.phase,round:G.round,replays:G.replays,note:G.note,
+    mySecret:G.secrets[me],oppLocked:!!G.secrets[o],
+    myGuess:G.pending[me],oppPending:!!G.pending[o],
+    myHist:G.hist[me],oppHist:G.hist[o],
+    winner:G.winner?(G.winner===me?'me':'opp'):null,
+    oppSecret:G.phase==='over'?G.secrets[o]:null};
+}
+
+/* ======================= APP STATE ======================= */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let screen='menu';            // menu | practice | online | game
+let draft=blank(), sel=0, peek=false, errLine='';
+let prac={phase:'make',secret:null,hist:[]};
+let online={mode:'menu',code:'',typed:'',msg:'',ping:'',role:''};
+const net={peer:null,conn:null,timer:null,opened:false};
+let G=null, isHost=false, myRole='A', view=null, viewKey='', sent=false;
+const PROTO='secretsum-0.3';
+
+/* ======================= DRAWING HELPERS ======================= */
+const sym=x=>SHOW[x]||x;
+const WORD={r:'not in it',y:'wrong place',g:'right place'};
+const editRow=()=>`<div class="row" data-row="edit">${draft.map((x,i)=>`<button class="cell ${isSym(x)?'sym':''} ${i===sel?'sel':''}" data-i="${i}" aria-label="Cell ${i+1}${x?': '+sym(x):' empty'}">${esc(sym(x))}</button>`).join('')}</div>`;
+const showRow=(c,hidden,extra='')=>`<div class="row ${extra}">${c.map(x=>`<div class="cell ${hidden?'hid':(isSym(x)?'sym':'')}">${hidden?'●':esc(sym(x))}</div>`).join('')}</div>`;
+const markedRow=(h,mini,anim)=>`<div class="row ${mini?'mini':''}">${h.g.map((x,i)=>`<div class="cell ${h.m[i]}" style="${anim?`animation-delay:${i*60}ms`:'animation:none'}" aria-label="Cell ${i+1}: ${esc(sym(x))}, ${WORD[h.m[i]]}">${esc(sym(x))}</div>`).join('')}</div>`;
+const hist=(list,mini,emptyMsg)=>list.length?`<div class="hist">${list.map((h,i)=>markedRow(h,mini,i===list.length-1)).join('')}</div>`:`<p class="empty">${emptyMsg}</p>`;
+const status=(cls,b,s='')=>`<div class="status ${cls}" aria-live="polite"><b>${esc(b)}</b>${s?`<small>${esc(s)}</small>`:''}</div>`;
+const legend=`<div class="key"><span><i style="background:var(--G)"></i>Right place</span><span><i style="background:var(--Y)"></i>In it, wrong place</span><span><i style="background:var(--R)"></i>Not in it</span></div>`;
+const PADKEYS=['1','2','3','4','5','6','7','8','9','0','+','-','*','/','^','=','back','left','right'];
+const pad=()=>`<div class="pad">${PADKEYS.map(k=>
+  k==='back'?`<button class="w" data-k="back" aria-label="Delete">⌫ Del</button>`:
+  k==='left'?`<button class="w" data-k="left" aria-label="Move left">◀</button>`:
+  k==='right'?`<button class="w" data-k="right" aria-label="Move right">▶</button>`:
+  `<button class="${isSym(k)?'s':''}" data-k="${k}" aria-label="${k}">${sym(k)}</button>`).join('')}</div>`;
+const actions=(goLabel,goOk)=>`<div class="act"><button class="btn" data-a="clear">Clear</button><button class="btn gold" data-a="go" ${goOk?'':'disabled'}>${goLabel}</button></div>`;
+const filled=()=>draft.every(x=>x);
+
+/* ======================= SCREENS ======================= */
+function menuScreen(){
+  return `<section class="hero"><h2>Play</h2>
+  <p>Each player makes a secret 9-cell equation, then you both race to guess the other's.</p>
+  <button class="btn gold full" data-a="ohost">Make an online game</button>
+  <button class="btn full" data-a="ojoin">Join a game with a code</button>
+  <button class="btn full" data-a="practice">Practise on one phone</button></section>
+  <p class="note">V0.3 test build. Online play only works from the web address (GitHub Pages), not inside Claude. No timers or best-of yet.</p>`;
+}
+
+function practiceScreen(){
+  if(prac.phase==='make'){
+    const c=check(draft);
+    return `<section class="board"><p class="lbl"><span>Your secret equation</span></p>${editRow()}
+    ${status(c.ok?'ok':'no',c.why,c.more)}</section>${pad()}${actions('Lock in',c.ok)}`;
+  }
+  const won=prac.phase==='won', e=draft.filter(x=>!x).length;
+  return `<section class="board">
+    <p class="lbl"><span>${won||peek?'Secret (shown)':'Secret (hidden)'}</span>${won?'':`<button class="btn small" data-a="peek">${peek?'Hide':'Peek'}</button>`}</p>
+    ${showRow(prac.secret,!(won||peek))}<hr>
+    <p class="lbl"><span>Guesses</span><span>${prac.hist.length?prac.hist.length+' so far':''}</span></p>
+    ${hist(prac.hist,false,'No guesses yet.')}
+    ${won?'':editRow()+legend}
+    ${won?status('ok',`Solved in ${prac.hist.length} guess${prac.hist.length>1?'es':''} 🎉`):status(e?'':'ok',e?'Fill all 9 cells to guess':'Ready to guess',e?`${e} still empty`:'')}
+  </section>${won?`<button class="btn gold full" data-a="go">Play again</button>`:pad()+actions('Guess',!e)}`;
+}
+
+function onlineScreen(){
+  const back=`<button class="btn full" data-a="oleave">Back to main menu</button>`;
+  if(online.mode==='host') return `<section class="hero"><h2>Your game code</h2>
+    <p class="roomcode" aria-label="Game code ${esc(online.code.split('').join(' '))}">${esc(online.code)}</p>
+    <p>Tell the other player this code. On their phone they tap Join a game with a code.</p>
+    <p class="note">${esc(online.msg)}</p></section>${back}`;
+  if(online.mode==='join'){
+    const busy=online.msg==='Connecting…';
+    return `<section class="hero"><h2>Join a game</h2>${busy?`<p class="roomcode">${esc(online.code)}</p><p class="note">Connecting…</p>`:
+      `<label for="codebox" class="note">Type the 5-character code</label>
+      <input id="codebox" class="field" maxlength="5" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" value="${esc(online.typed)}">
+      ${online.msg?`<p class="errline">${esc(online.msg)}</p>`:''}
+      <button class="btn gold full" data-a="ojoingo">Join</button>`}</section>${back}`;
+  }
+  if(online.mode==='connected') return `<section class="hero"><div class="okline">Connected</div>
+    <p>${online.role==='host'?'The other phone has joined your game.':'You joined the game.'}</p>
+    ${online.role==='host'?`<button class="btn gold full" data-a="ostart">Start game</button>`:'<p><b>Waiting for the host to start the game.</b></p>'}
+    <button class="btn full" data-a="oping">Send a test message</button>
+    <p class="note" aria-live="polite">${esc(online.ping||'Tap to check how fast the connection is.')}</p></section>
+    <button class="btn full" data-a="oleave">Disconnect and go back</button>`;
+  return `<section class="hero"><h2>Not connected</h2><p class="errline">${esc(online.msg)}</p>
+    <button class="btn gold full" data-a="oretry">Try again</button></section>${back}`;
+}
+
+function gameScreen(){
+  const leave=`<button class="btn full" data-a="oleave">Leave online game</button>`;
+  if(!view) return `<section class="hero"><h2>Starting…</h2></section>${leave}`;
+  const v=view, note=v.note?`<div class="banner">${esc(v.note)}</div>`:'';
+  const err=errLine?`<p class="errline">${esc(errLine)}</p>`:'';
+  if(v.phase==='make'){
+    if(!v.mySecret){
+      const c=check(draft);
+      return `${note}<section class="board"><p class="lbl"><span>Make your secret equation</span><span>${v.oppLocked?'Opponent: locked in ✓':'Opponent: still making theirs'}</span></p>
+      ${editRow()}${status(c.ok?'ok':'no',c.why,c.more)}${err}</section>${pad()}${actions(sent?'Sending…':'Lock in',c.ok&&!sent)}${leave}`;
+    }
+    return `${note}<section class="board"><p class="lbl"><span>Your secret (locked in)</span></p>${showRow(v.mySecret,false)}
+      ${status('ok','Locked in','Waiting for your opponent to lock in theirs…')}</section>${leave}`;
+  }
+  const mine=`<p class="lbl"><span>Your secret</span><button class="btn small" data-a="peek">${peek?'Hide':'Peek'}</button></p>${showRow(v.mySecret,!peek)}`;
+  const theirs=`<hr><p class="lbl"><span>Their guesses at your secret</span><span>${v.oppHist.length}</span></p>${hist(v.oppHist,true,'None yet.')}`;
+  if(v.phase==='over'){
+    const won=v.winner==='me';
+    return `<section class="hero"><p class="win">${won?'You win! 🎉':'They win'}</p>
+      <p>${won?'You':'They'} cracked the secret in round ${v.myHist.length}.</p></section>
+      <section class="board"><p class="lbl"><span>Their secret</span></p>${showRow(v.oppSecret,false)}
+      <p class="lbl"><span>Your secret</span></p>${showRow(v.mySecret,false)}
+      <hr><p class="lbl"><span>Your guesses</span></p>${hist(v.myHist,true,'None.')}
+      <p class="lbl"><span>Their guesses</span></p>${hist(v.oppHist,true,'None.')}</section>${leave}`;
+  }
+  const opp=v.oppPending?'Opponent has guessed this round':'Opponent is still guessing';
+  const head=`<p class="lbl"><span>Round ${v.round} · your guesses at their secret</span></p>${hist(v.myHist,false,'No guesses yet.')}`;
+  if(v.myGuess) return `${note}<section class="board">${head}${showRow(v.myGuess,false)}
+    ${status('ok','Guess sent',opp+'. Colours show when you have both guessed.')}${theirs}<hr>${mine}</section>${leave}`;
+  const e=draft.filter(x=>!x).length;
+  return `${note}<section class="board">${head}${editRow()}${legend}
+    ${status(e?'':'ok',e?'Fill all 9 cells to guess':'Ready to guess',(e?`${e} still empty · `:'')+opp)}${err}${theirs}<hr>${mine}</section>
+    ${pad()}${actions(sent?'Sending…':'Guess',!e&&!sent)}${leave}`;
+}
+
+function render(){
+  const stage={menu:'Make a secret equation. Crack theirs first.',practice:prac.phase==='make'?'Practice · step 1: make a secret and lock it in.':'Practice · step 2: guess it. All 9 green wins.',online:'Online play',game:view?`Online · Room ${online.code}`:'Online'}[screen];
+  $('stage').textContent=stage;
+  $('topbtn').innerHTML=screen==='practice'?`<button class="btn small" data-a="menu">Menu</button>`:'';
+  $('app').innerHTML=screen==='menu'?menuScreen():screen==='practice'?practiceScreen():screen==='online'?onlineScreen():gameScreen();
+  document.querySelectorAll('.hist').forEach(h=>h.scrollTop=h.scrollHeight);
+}
+
+/* ======================= EDITING ======================= */
+const editing=()=>!!document.querySelector('[data-row="edit"]');
+function press(k){
+  if(!editing()) return;
+  errLine='';
+  if(k==='back'){ if(draft[sel]) draft[sel]=''; else if(sel>0){ sel--; draft[sel]='' } }
+  else if(k==='left') sel=Math.max(0,sel-1);
+  else if(k==='right') sel=Math.min(8,sel+1);
+  else { draft[sel]=k; if(sel<8) sel++ }
+  render();
+}
+const resetDraft=()=>{ draft=blank(); sel=0 };
+
+function go(){
+  if(screen==='practice'){
+    if(prac.phase==='make'){ if(!check(draft).ok) return; prac={phase:'guess',secret:[...draft],hist:[]}; peek=false }
+    else if(prac.phase==='guess'){ if(!filled()) return; const m=mark(prac.secret,draft); prac.hist.push({g:[...draft],m}); if(m.every(x=>x==='g')) prac.phase='won' }
+    else prac={phase:'make',secret:null,hist:[]};
+    resetDraft(); render(); return;
+  }
+  if(screen==='game'&&view&&!sent){
+    if(view.phase==='make'&&!view.mySecret&&check(draft).ok) sendAct({type:'secret',cells:[...draft]});
+    else if(view.phase==='guess'&&!view.myGuess&&filled()) sendAct({type:'guess',cells:[...draft]});
+  }
+}
+
+/* ======================= NETWORK (PeerJS, same as Beast Gambit) ======================= */
+const ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode=()=>Array.from({length:5},()=>ALPHA[Math.floor(Math.random()*ALPHA.length)]).join('');
+function netClose(){
+  clearTimeout(net.timer);
+  try{ net.conn&&net.conn.close() }catch(e){}
+  try{ net.peer&&net.peer.destroy() }catch(e){}
+  net.peer=null; net.conn=null; net.opened=false;
+}
+function failOnline(msg){
+  netClose(); G=null; view=null; sent=false;
+  screen='online'; online.mode='error'; online.msg=msg; render();
+}
+function sendMsg(m){ try{ if(net.conn&&net.conn.open) net.conn.send(m) }catch(e){} }
+
+function setView(v){
+  const k=`${v.phase}|${v.round}|${v.replays}|${v.mySecret?1:0}|${v.myGuess?1:0}`;
+  if(k!==viewKey){ resetDraft(); if(v.phase!==(view&&view.phase)) peek=false; viewKey=k }
+  view=v; sent=false; render();
+}
+function pushViews(){ setView(viewFor(G,myRole)); sendMsg({t:'view',view:viewFor(G,other(myRole))}) }
+function hostApply(act,who){
+  const err=applyAct(G,act,who);
+  if(err){ if(who===myRole){ errLine=err; render() } else sendMsg({t:'err',error:err}); return }
+  pushViews();
+}
+function sendAct(act){
+  if(isHost){ hostApply(act,myRole); return }
+  sent=true; render(); sendMsg({t:'act',action:act});
+}
+function startOnline(){
+  G=newG(); isHost=true; myRole='A'; view=null; viewKey=''; errLine='';
+  screen='game'; sendMsg({t:'start'}); pushViews();
+}
+
+function withPeer(cb){
+  if(window.Peer){ cb(null); return }
+  const sc=document.createElement('script');
+  sc.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+  sc.onload=()=>cb(window.Peer?null:'load'); sc.onerror=()=>cb('load');
+  document.head.appendChild(sc);
+}
+const LOAD_MSG='Could not load the connection tool. Check your internet and try again. (Online play only works from the web address, not inside Claude.)';
+function connected(role){ clearTimeout(net.timer); online.mode='connected'; online.role=role; online.ping=''; render() }
+
+function attach(conn,role){
+  net.conn=conn;
+  const opened=()=>{ if(net.opened) return; net.opened=true; if(role==='join') sendMsg({t:'hello',v:PROTO}) };
+  if(conn.open) opened(); else conn.on('open',opened);
+  conn.on('data',m=>{
+    if(!m||typeof m!=='object') return;
+    if(m.t==='hello'&&role==='host'){
+      if(m.v!==PROTO){ sendMsg({t:'bad'}); failOnline('The other phone has a different version of the game. Reload both pages and try again.'); return }
+      sendMsg({t:'welcome',v:PROTO}); connected('host');
+    } else if(m.t==='welcome'&&role==='join') connected('join');
+    else if(m.t==='bad') failOnline('The other phone has a different version of the game. Reload both pages and try again.');
+    else if(m.t==='start'&&role==='join'){ isHost=false; myRole='B'; view=null; viewKey=''; errLine=''; screen='game'; render() }
+    else if(m.t==='view'&&role==='join'&&screen==='game'&&m.view) setView(m.view);
+    else if(m.t==='act'&&role==='host'&&G) hostApply(m.action,other(myRole));
+    else if(m.t==='err'&&role==='join'){ sent=false; errLine=String(m.error||'That did not work.').slice(0,200); render() }
+    else if(m.t==='ping') sendMsg({t:'pong',n:m.n});
+    else if(m.t==='pong'){ online.ping='Reply in '+Math.max(1,Math.round(performance.now()-m.n))+' ms.'; render() }
+  });
+  conn.on('close',()=>{ if(['connected','host','join'].includes(online.mode)||screen==='game') failOnline('The other phone disconnected.') });
+  conn.on('error',()=>failOnline('The connection failed. Try again.'));
+}
+function hostGame(tries){
+  netClose(); screen='online';
+  online={mode:'host',code:newCode(),typed:'',msg:'Starting…',ping:'',role:''}; render();
+  withPeer(err=>{
+    if(err){ failOnline(LOAD_MSG); return }
+    const peer=new window.Peer('secretsum-'+online.code); net.peer=peer;
+    peer.on('open',()=>{ online.msg='Waiting for the other phone…'; render() });
+    peer.on('connection',conn=>{ if(net.conn){ try{conn.close()}catch(e){} return } attach(conn,'host') });
+    peer.on('error',e=>{ if(e&&e.type==='unavailable-id'&&tries<3) hostGame(tries+1); else failOnline('Could not start a game. Check your internet and try again.') });
+  });
+}
+function joinGame(code){
+  netClose(); screen='online';
+  online.mode='join'; online.code=code; online.msg='Connecting…'; render();
+  withPeer(err=>{
+    if(err){ failOnline(LOAD_MSG); return }
+    const peer=new window.Peer(); net.peer=peer;
+    peer.on('open',()=>{
+      attach(peer.connect('secretsum-'+code,{reliable:true}),'join');
+      net.timer=setTimeout(()=>failOnline('Could not reach that game. Check the code, and that the other phone is still waiting.'),15000);
+    });
+    peer.on('error',e=>{ if(e&&e.type==='peer-unavailable') failOnline('No game found with that code. Check it and try again.'); else failOnline('Could not connect. Check your internet and try again.') });
+  });
+}
+function tryJoin(){
+  const code=(online.typed||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length!==5){ online.msg='The code has 5 characters.'; render(); return }
+  joinGame(code);
+}
+
+/* ======================= EVENTS ======================= */
+document.addEventListener('click',e=>{
+  const k=e.target.closest('[data-k]'); if(k){ press(k.dataset.k); return }
+  const c=e.target.closest('[data-i]'); if(c){ sel=+c.dataset.i; render(); return }
+  const b=e.target.closest('[data-a]'); if(!b) return;
+  const a=b.dataset.a;
+  if(a==='practice'){ screen='practice'; prac={phase:'make',secret:null,hist:[]}; resetDraft(); render() }
+  else if(a==='menu'){ screen='menu'; render() }
+  else if(a==='clear'){ resetDraft(); errLine=''; render() }
+  else if(a==='go') go();
+  else if(a==='peek'){ peek=!peek; render() }
+  else if(a==='ohost') hostGame(0);
+  else if(a==='ojoin'){ netClose(); screen='online'; online={mode:'join',code:'',typed:'',msg:'',ping:'',role:''}; render(); $('codebox')?.focus() }
+  else if(a==='ojoingo') tryJoin();
+  else if(a==='ostart'&&online.role==='host') startOnline();
+  else if(a==='oping'){ sendMsg({t:'ping',n:performance.now()}); online.ping='Sent…'; render() }
+  else if(a==='oretry'){ online.mode='menu'; screen='menu'; render() }
+  else if(a==='oleave'){ netClose(); G=null; view=null; sent=false; screen='menu'; online.mode='menu'; render() }
+});
+document.addEventListener('input',e=>{ if(e.target.id==='codebox') online.typed=e.target.value.toUpperCase() });
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'){ if(e.key==='Enter') tryJoin(); return }
+  const map={'x':'*','X':'*','×':'*','÷':'/','Backspace':'back','ArrowLeft':'left','ArrowRight':'right'};
+  const k=map[e.key]||e.key;
+  if(e.key==='Enter'){ const g=document.querySelector('[data-a="go"]'); if(g&&!g.disabled){ e.preventDefault(); go() } return }
+  if(k.length===1&&ALLOWED.includes(k)||['back','left','right'].includes(k)){ if(editing()){ e.preventDefault(); press(k) } }
+});
+
+render();
+window.__t={check,mark,applyAct,newG,viewFor};
+}
+</script>
+</body>
+</html>
