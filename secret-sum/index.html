@@ -21,6 +21,7 @@ button:disabled{opacity:.4;cursor:default}
 <body>
 <style>
 main{max-width:560px;margin:0 auto;padding:20px 14px 32px}
+.home{color:var(--soft);font-size:14px;text-decoration:none;display:inline-flex;align-items:center;min-height:32px;margin-bottom:4px}
 header{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap}
 header h1{margin:0;font-size:36px;line-height:1.05;font-weight:800}
 header h1 span{color:var(--gold)}
@@ -74,6 +75,7 @@ hr{border:0;border-top:1px solid var(--tile);margin:12px 0}
 .win{font-size:28px;font-weight:800;margin:0}
 </style>
 <main>
+<a class="home" href="../">&larr; Games Night</a>
 <header>
 <h1>Secret <span>Sum</span></h1>
 <div id="topbtn"></div>
@@ -234,7 +236,7 @@ let prac={phase:'make',secret:null,hist:[]};
 let online={mode:'menu',code:'',typed:'',msg:'',ping:'',role:'',set:{timed:true,best:1}};
 const net={peer:null,conn:null,timer:null,opened:false};
 let G=null, isHost=false, myRole='A', view=null, viewKey='', sent=false;
-const PROTO='secretsum-0.4';
+const PROTO='secretsum-0.5';
 let deadlineLocal=null;
 
 /* ======================= DRAWING HELPERS ======================= */
@@ -267,7 +269,7 @@ function menuScreen(){
   <button class="btn gold full" data-a="ohost">Make an online game</button>
   <button class="btn full" data-a="ojoin">Join a game with a code</button>
   <button class="btn full" data-a="practice">Practise on one phone</button></section>
-  <p class="note">V0.4 test build. Online play only works from the web address (GitHub Pages), not inside Claude.</p>`;
+  <p class="note">V0.5 test build. Online play only works from the web address (GitHub Pages), not inside Claude.</p>`;
 }
 
 function practiceScreen(){
@@ -340,7 +342,8 @@ function gameScreen(){
     const won=v.winner==='me', mw=v.matchWinner;
     const why=v.reason==='timeout'?(won?'Their time ran out before they locked in a secret.':'Your time ran out before you locked in a secret.')
       :`${won?'You':'They'} cracked the secret in round ${v.round}.`;
-    const next=mw?`<p class="win" style="margin-top:10px">${mw==='me'?'You win the match! 🏆':'They win the match'}</p>`
+    const next=mw?`<p class="win" style="margin-top:10px">${mw==='me'?'You win the match! 🏆':'They win the match'}</p>`+
+        (isHost?`<button class="btn gold full" data-a="rematch">Rematch</button>`:'<p><b>Waiting for the host to start a rematch.</b></p>')
       :isHost?`<button class="btn gold full" data-a="next">Start next game</button>`:'<p><b>Waiting for the host to start the next game.</b></p>';
     return `${note}<section class="hero"><p class="win">${won?'You win this game! 🎉':'They win this game'}</p>
       <p>${why}</p>${next}</section>
@@ -424,6 +427,7 @@ function sendAct(act){
   if(isHost){ hostApply(act,myRole); return }
   sent=true; render(); sendMsg({t:'act',action:act});
 }
+function backToLobby(){ G=null; view=null; viewKey=''; sent=false; errLine=''; screen='online'; online.mode='connected'; online.ping=''; render() }
 function startOnline(){
   G=newG(newMatch(online.set.timed,online.set.best)); isHost=true; myRole='A'; view=null; viewKey=''; errLine='';
   screen='game'; sendMsg({t:'start'}); pushViews();
@@ -451,6 +455,7 @@ function attach(conn,role){
     } else if(m.t==='welcome'&&role==='join') connected('join');
     else if(m.t==='bad') failOnline('The other phone has a different version of the game. Reload both pages and try again.');
     else if(m.t==='start'&&role==='join'){ isHost=false; myRole='B'; view=null; viewKey=''; errLine=''; screen='game'; render() }
+    else if(m.t==='lobby'&&role==='join') backToLobby();
     else if(m.t==='view'&&role==='join'&&screen==='game'&&m.view) setView(m.view);
     else if(m.t==='act'&&role==='host'&&G) hostApply(m.action,other(myRole));
     else if(m.t==='err'&&role==='join'){ sent=false; errLine=String(m.error||'That did not work.').slice(0,200); render() }
@@ -507,6 +512,7 @@ document.addEventListener('click',e=>{
   else if(a==='ostart'&&online.role==='host') startOnline();
   else if(a==='set'){ online.set[b.dataset.k2]=b.dataset.k2==='timed'?b.dataset.v==='true':+b.dataset.v; render() }
   else if(a==='next'&&isHost&&G) hostApply({type:'next'},myRole);
+  else if(a==='rematch'&&isHost&&G&&G.match.matchWinner){ backToLobby(); sendMsg({t:'lobby'}) }
   else if(a==='oping'){ sendMsg({t:'ping',n:performance.now()}); online.ping='Sent…'; render() }
   else if(a==='oretry'){ online.mode='menu'; screen='menu'; render() }
   else if(a==='oleave'){ netClose(); G=null; view=null; sent=false; screen='menu'; online.mode='menu'; render() }

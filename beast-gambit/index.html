@@ -53,6 +53,7 @@ button:focus-visible { outline: 3px solid var(--hint); outline-offset: 2px; }
 #screen { display: flex; flex-direction: column; gap: 14px; }
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.1 var(--font-display); letter-spacing: -0.01em; text-wrap: balance; }
+.home { color: var(--muted); font-size: 14px; text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; margin-bottom: -8px; align-self: flex-start; }
 .logo { width: 38px; height: 25px; flex: none; }
 .logo .la { fill: var(--a); stroke: var(--bg); stroke-width: 2.5; }
 .logo .lb { fill: var(--b); }
@@ -348,6 +349,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
 </style>
 
 <main class="app">
+  <a class="home" href="../">&larr; Games Night</a>
   <div class="top">
     <h1><svg class="logo" viewBox="0 0 46 30" aria-hidden="true"><rect class="lb" x="18" y="3" width="25" height="25" rx="7.5"/><circle class="la" cx="15" cy="15" r="12.5"/></svg>Beast Gambit</h1>
     <span class="badge">V2.1 test</span>
