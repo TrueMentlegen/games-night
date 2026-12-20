@@ -46,6 +46,12 @@ hr{border:0;border-top:1px solid var(--tile);margin:12px 0}
 .key{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:8px}
 .key i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
 .empty{color:var(--soft);font-size:14px;margin:4px 0 8px}
+.skip{border:2px dashed var(--tile);border-radius:10px;color:var(--soft);text-align:center;padding:10px;margin-bottom:6px;font-size:15px}
+.skip.mini{padding:4px;font-size:13px;margin-bottom:4px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 12px}.seg.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.seg button{min-height:44px;border-radius:10px;background:var(--tile);font-weight:600}.seg button[aria-pressed=true]{background:var(--gold);color:#1a1400}
+.matchbar{margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--panel);border-radius:14px;padding:10px 14px;font-weight:600}
+.clock{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;color:light-dark(#8a6500,var(--gold))}.clock.low{color:var(--bad)}
 .pad{margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .pad button{min-height:52px;border-radius:12px;background:var(--panel);font-size:22px;font-weight:600;box-shadow:0 3px 0 #0003}
 .pad button:active{transform:translateY(2px);box-shadow:none}
@@ -148,15 +154,31 @@ const nineOk=c=>Array.isArray(c)&&c.length===9&&c.every(x=>typeof x==='string'&&
 
 /* ======================= ONLINE GAME (host is referee) ======================= */
 const other=p=>p==='A'?'B':'A';
-const newG=(replays=0,note='')=>({phase:'make',round:1,replays,note,secrets:{A:null,B:null},pending:{A:null,B:null},hist:{A:[],B:[]},winner:null});
-
+const MAKE_MS=5*60e3, GUESS_MS=5*60e3;
+const newMatch=(timed,best)=>({timed,best,need:Math.ceil(best/2),score:{A:0,B:0},gameNo:0,matchWinner:null});
+function newG(match,note=''){
+  match.gameNo++;
+  return {match,phase:'make',round:1,note,reason:'',secrets:{A:null,B:null},pending:{A:null,B:null},hist:{A:[],B:[]},winner:null,
+    deadline:match.timed?Date.now()+MAKE_MS:null};
+}
+function endGame(G,w,reason){
+  G.phase='over'; G.winner=w; G.reason=reason; G.deadline=null;
+  G.match.score[w]++;
+  if(G.match.score[w]>=G.match.need) G.match.matchWinner=w;
+}
 function applyAct(G,act,who){
-  if(!act||!nineOk(act.cells)) return 'That move was not understood.';
+  if(!act) return 'That move was not understood.';
+  if(act.type==='next'){
+    if(who!=='A') return 'Only the host starts the next game.';
+    if(G.phase!=='over'||G.match.matchWinner) return 'There is no next game to start.';
+    Object.assign(G,newG(G.match)); return null;
+  }
+  if(!nineOk(act.cells)) return 'That move was not understood.';
   if(act.type==='secret'){
     if(G.phase!=='make'||G.secrets[who]) return 'Your secret is already locked in.';
     const c=check(act.cells); if(!c.ok) return c.why;
     G.secrets[who]=[...act.cells]; G.note='';
-    if(G.secrets.A&&G.secrets.B){ G.phase='guess'; G.round=1 }
+    if(G.secrets.A&&G.secrets.B){ G.phase='guess'; G.round=1; G.deadline=G.match.timed?Date.now()+GUESS_MS:null }
     return null;
   }
   if(act.type==='guess'){
@@ -168,22 +190,34 @@ function applyAct(G,act,who){
   }
   return 'That move was not understood.';
 }
+// Anyone without a guess when the round resolves skips that round.
 function resolveRound(G){
   const solved={};
   for(const p of ['A','B']){
-    const m=mark(G.secrets[other(p)],G.pending[p]);
-    G.hist[p].push({g:G.pending[p],m});
-    solved[p]=m.every(x=>x==='g');
+    if(G.pending[p]){
+      const m=mark(G.secrets[other(p)],G.pending[p]);
+      G.hist[p].push({g:G.pending[p],m}); solved[p]=m.every(x=>x==='g');
+    } else { G.hist[p].push({skip:true}); solved[p]=false }
   }
   G.pending={A:null,B:null};
-  if(solved.A&&solved.B){
-    Object.assign(G,newG(G.replays+1,'You both solved it in the same round, so the game is replayed with new secret equations.'));
-  } else if(solved.A||solved.B){ G.phase='over'; G.winner=solved.A?'A':'B' }
-  else G.round++;
+  if(solved.A&&solved.B) Object.assign(G,newG(G.match,'You both solved it in the same round, so the game is replayed with new secret equations. It does not count.'));
+  else if(solved.A||solved.B) endGame(G,solved.A?'A':'B','solve');
+  else { G.round++; G.deadline=G.match.timed?Date.now()+GUESS_MS:null }
+}
+// Called by the host when the clock runs out.
+function timeUp(G){
+  if(G.phase==='make'){
+    const missing=['A','B'].filter(p=>!G.secrets[p]);
+    if(missing.length===2) Object.assign(G,newG(G.match,'Neither of you locked in a secret in time, so the game is replayed. It does not count.'));
+    else endGame(G,other(missing[0]),'timeout');
+  } else if(G.phase==='guess') resolveRound(G);
 }
 function viewFor(G,me){
-  const o=other(me);
-  return {phase:G.phase,round:G.round,replays:G.replays,note:G.note,
+  const o=other(me), M=G.match;
+  return {phase:G.phase,round:G.round,gameNo:M.gameNo,note:G.note,reason:G.reason,
+    timed:M.timed,left:G.deadline?Math.max(0,G.deadline-Date.now()):null,
+    best:M.best,score:{me:M.score[me],opp:M.score[o]},
+    matchWinner:M.matchWinner?(M.matchWinner===me?'me':'opp'):null,
     mySecret:G.secrets[me],oppLocked:!!G.secrets[o],
     myGuess:G.pending[me],oppPending:!!G.pending[o],
     myHist:G.hist[me],oppHist:G.hist[o],
@@ -197,18 +231,24 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 let screen='menu';            // menu | practice | online | game
 let draft=blank(), sel=0, peek=false, errLine='';
 let prac={phase:'make',secret:null,hist:[]};
-let online={mode:'menu',code:'',typed:'',msg:'',ping:'',role:''};
+let online={mode:'menu',code:'',typed:'',msg:'',ping:'',role:'',set:{timed:true,best:1}};
 const net={peer:null,conn:null,timer:null,opened:false};
 let G=null, isHost=false, myRole='A', view=null, viewKey='', sent=false;
-const PROTO='secretsum-0.3';
+const PROTO='secretsum-0.4';
+let deadlineLocal=null;
 
 /* ======================= DRAWING HELPERS ======================= */
 const sym=x=>SHOW[x]||x;
 const WORD={r:'not in it',y:'wrong place',g:'right place'};
 const editRow=()=>`<div class="row" data-row="edit">${draft.map((x,i)=>`<button class="cell ${isSym(x)?'sym':''} ${i===sel?'sel':''}" data-i="${i}" aria-label="Cell ${i+1}${x?': '+sym(x):' empty'}">${esc(sym(x))}</button>`).join('')}</div>`;
 const showRow=(c,hidden,extra='')=>`<div class="row ${extra}">${c.map(x=>`<div class="cell ${hidden?'hid':(isSym(x)?'sym':'')}">${hidden?'●':esc(sym(x))}</div>`).join('')}</div>`;
-const markedRow=(h,mini,anim)=>`<div class="row ${mini?'mini':''}">${h.g.map((x,i)=>`<div class="cell ${h.m[i]}" style="${anim?`animation-delay:${i*60}ms`:'animation:none'}" aria-label="Cell ${i+1}: ${esc(sym(x))}, ${WORD[h.m[i]]}">${esc(sym(x))}</div>`).join('')}</div>`;
-const hist=(list,mini,emptyMsg)=>list.length?`<div class="hist">${list.map((h,i)=>markedRow(h,mini,i===list.length-1)).join('')}</div>`:`<p class="empty">${emptyMsg}</p>`;
+const markedRow=(h,mini,anim)=>h.skip?`<div class="skip ${mini?'mini':''}">Skipped (time ran out)</div>`:`<div class="row ${mini?'mini':''}">${h.g.map((x,i)=>`<div class="cell ${h.m[i]}" style="${anim?`animation-delay:${i*60}ms`:'animation:none'}" aria-label="Cell ${i+1}: ${esc(sym(x))}, ${WORD[h.m[i]]}">${esc(sym(x))}</div>`).join('')}</div>`;
+const seen={};
+function hist(list,mini,emptyMsg,key){
+  let from=seen[key]||0; if(list.length<from) from=0;
+  seen[key]=list.length;
+  return list.length?`<div class="hist">${list.map((h,i)=>markedRow(h,mini,i>=from)).join('')}</div>`:`<p class="empty">${emptyMsg}</p>`;
+}
 const status=(cls,b,s='')=>`<div class="status ${cls}" aria-live="polite"><b>${esc(b)}</b>${s?`<small>${esc(s)}</small>`:''}</div>`;
 const legend=`<div class="key"><span><i style="background:var(--G)"></i>Right place</span><span><i style="background:var(--Y)"></i>In it, wrong place</span><span><i style="background:var(--R)"></i>Not in it</span></div>`;
 const PADKEYS=['1','2','3','4','5','6','7','8','9','0','+','-','*','/','^','=','back','left','right'];
@@ -227,7 +267,7 @@ function menuScreen(){
   <button class="btn gold full" data-a="ohost">Make an online game</button>
   <button class="btn full" data-a="ojoin">Join a game with a code</button>
   <button class="btn full" data-a="practice">Practise on one phone</button></section>
-  <p class="note">V0.3 test build. Online play only works from the web address (GitHub Pages), not inside Claude. No timers or best-of yet.</p>`;
+  <p class="note">V0.4 test build. Online play only works from the web address (GitHub Pages), not inside Claude.</p>`;
 }
 
 function practiceScreen(){
@@ -241,7 +281,7 @@ function practiceScreen(){
     <p class="lbl"><span>${won||peek?'Secret (shown)':'Secret (hidden)'}</span>${won?'':`<button class="btn small" data-a="peek">${peek?'Hide':'Peek'}</button>`}</p>
     ${showRow(prac.secret,!(won||peek))}<hr>
     <p class="lbl"><span>Guesses</span><span>${prac.hist.length?prac.hist.length+' so far':''}</span></p>
-    ${hist(prac.hist,false,'No guesses yet.')}
+    ${hist(prac.hist,false,'No guesses yet.','prac')}
     ${won?'':editRow()+legend}
     ${won?status('ok',`Solved in ${prac.hist.length} guess${prac.hist.length>1?'es':''} 🎉`):status(e?'':'ok',e?'Fill all 9 cells to guess':'Ready to guess',e?`${e} still empty`:'')}
   </section>${won?`<button class="btn gold full" data-a="go">Play again</button>`:pad()+actions('Guess',!e)}`;
@@ -263,7 +303,11 @@ function onlineScreen(){
   }
   if(online.mode==='connected') return `<section class="hero"><div class="okline">Connected</div>
     <p>${online.role==='host'?'The other phone has joined your game.':'You joined the game.'}</p>
-    ${online.role==='host'?`<button class="btn gold full" data-a="ostart">Start game</button>`:'<p><b>Waiting for the host to start the game.</b></p>'}
+    ${online.role==='host'?`<p class="lbl"><span>Timer</span></p>
+      <div class="seg two">${[[true,'On · 5 min'],[false,'Off']].map(([v,l])=>`<button data-a="set" data-k2="timed" data-v="${v}" aria-pressed="${online.set.timed===v}">${l}</button>`).join('')}</div>
+      <p class="lbl"><span>Match length</span></p>
+      <div class="seg">${[1,3,5].map(n=>`<button data-a="set" data-k2="best" data-v="${n}" aria-pressed="${online.set.best===n}">Best of ${n}</button>`).join('')}</div>
+      <button class="btn gold full" data-a="ostart">Start match</button>`:'<p><b>Waiting for the host to pick the settings and start.</b></p>'}
     <button class="btn full" data-a="oping">Send a test message</button>
     <p class="note" aria-live="polite">${esc(online.ping||'Tap to check how fast the connection is.')}</p></section>
     <button class="btn full" data-a="oleave">Disconnect and go back</button>`;
@@ -271,10 +315,15 @@ function onlineScreen(){
     <button class="btn gold full" data-a="oretry">Try again</button></section>${back}`;
 }
 
+const fmt=ms=>{const t=Math.ceil(ms/1000);return `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`};
+function matchBar(v){
+  const clock=v.timed&&v.left!=null&&v.phase!=='over'?`<span class="clock" id="clock">${fmt(v.left)}</span>`:'';
+  return `<div class="matchbar"><span>Best of ${v.best} · You ${v.score.me} – ${v.score.opp} Them</span>${clock}</div>`;
+}
 function gameScreen(){
   const leave=`<button class="btn full" data-a="oleave">Leave online game</button>`;
   if(!view) return `<section class="hero"><h2>Starting…</h2></section>${leave}`;
-  const v=view, note=v.note?`<div class="banner">${esc(v.note)}</div>`:'';
+  const v=view, note=matchBar(v)+(v.note?`<div class="banner">${esc(v.note)}</div>`:'');
   const err=errLine?`<p class="errline">${esc(errLine)}</p>`:'';
   if(v.phase==='make'){
     if(!v.mySecret){
@@ -286,18 +335,22 @@ function gameScreen(){
       ${status('ok','Locked in','Waiting for your opponent to lock in theirs…')}</section>${leave}`;
   }
   const mine=`<p class="lbl"><span>Your secret</span><button class="btn small" data-a="peek">${peek?'Hide':'Peek'}</button></p>${showRow(v.mySecret,!peek)}`;
-  const theirs=`<hr><p class="lbl"><span>Their guesses at your secret</span><span>${v.oppHist.length}</span></p>${hist(v.oppHist,true,'None yet.')}`;
+  const theirs=`<hr><p class="lbl"><span>Their guesses at your secret</span><span>${v.oppHist.length}</span></p>${hist(v.oppHist,true,'None yet.','opp')}`;
   if(v.phase==='over'){
-    const won=v.winner==='me';
-    return `<section class="hero"><p class="win">${won?'You win! 🎉':'They win'}</p>
-      <p>${won?'You':'They'} cracked the secret in round ${v.myHist.length}.</p></section>
-      <section class="board"><p class="lbl"><span>Their secret</span></p>${showRow(v.oppSecret,false)}
-      <p class="lbl"><span>Your secret</span></p>${showRow(v.mySecret,false)}
-      <hr><p class="lbl"><span>Your guesses</span></p>${hist(v.myHist,true,'None.')}
-      <p class="lbl"><span>Their guesses</span></p>${hist(v.oppHist,true,'None.')}</section>${leave}`;
+    const won=v.winner==='me', mw=v.matchWinner;
+    const why=v.reason==='timeout'?(won?'Their time ran out before they locked in a secret.':'Your time ran out before you locked in a secret.')
+      :`${won?'You':'They'} cracked the secret in round ${v.round}.`;
+    const next=mw?`<p class="win" style="margin-top:10px">${mw==='me'?'You win the match! 🏆':'They win the match'}</p>`
+      :isHost?`<button class="btn gold full" data-a="next">Start next game</button>`:'<p><b>Waiting for the host to start the next game.</b></p>';
+    return `${note}<section class="hero"><p class="win">${won?'You win this game! 🎉':'They win this game'}</p>
+      <p>${why}</p>${next}</section>
+      <section class="board"><p class="lbl"><span>Their secret</span></p>${v.oppSecret?showRow(v.oppSecret,false):'<p class="empty">They never locked one in.</p>'}
+      <p class="lbl"><span>Your secret</span></p>${v.mySecret?showRow(v.mySecret,false):'<p class="empty">You never locked one in.</p>'}
+      <hr><p class="lbl"><span>Your guesses</span></p>${hist(v.myHist,true,'None.','myEnd')}
+      <p class="lbl"><span>Their guesses</span></p>${hist(v.oppHist,true,'None.','oppEnd')}</section>${leave}`;
   }
   const opp=v.oppPending?'Opponent has guessed this round':'Opponent is still guessing';
-  const head=`<p class="lbl"><span>Round ${v.round} · your guesses at their secret</span></p>${hist(v.myHist,false,'No guesses yet.')}`;
+  const head=`<p class="lbl"><span>Round ${v.round} · your guesses at their secret</span></p>${hist(v.myHist,false,'No guesses yet.','my')}`;
   if(v.myGuess) return `${note}<section class="board">${head}${showRow(v.myGuess,false)}
     ${status('ok','Guess sent',opp+'. Colours show when you have both guessed.')}${theirs}<hr>${mine}</section>${leave}`;
   const e=draft.filter(x=>!x).length;
@@ -356,8 +409,9 @@ function failOnline(msg){
 function sendMsg(m){ try{ if(net.conn&&net.conn.open) net.conn.send(m) }catch(e){} }
 
 function setView(v){
-  const k=`${v.phase}|${v.round}|${v.replays}|${v.mySecret?1:0}|${v.myGuess?1:0}`;
+  const k=`${v.phase}|${v.round}|${v.gameNo}|${v.mySecret?1:0}|${v.myGuess?1:0}`;
   if(k!==viewKey){ resetDraft(); if(v.phase!==(view&&view.phase)) peek=false; viewKey=k }
+  deadlineLocal=v.left!=null?performance.now()+v.left:null;
   view=v; sent=false; render();
 }
 function pushViews(){ setView(viewFor(G,myRole)); sendMsg({t:'view',view:viewFor(G,other(myRole))}) }
@@ -371,7 +425,7 @@ function sendAct(act){
   sent=true; render(); sendMsg({t:'act',action:act});
 }
 function startOnline(){
-  G=newG(); isHost=true; myRole='A'; view=null; viewKey=''; errLine='';
+  G=newG(newMatch(online.set.timed,online.set.best)); isHost=true; myRole='A'; view=null; viewKey=''; errLine='';
   screen='game'; sendMsg({t:'start'}); pushViews();
 }
 
@@ -408,7 +462,7 @@ function attach(conn,role){
 }
 function hostGame(tries){
   netClose(); screen='online';
-  online={mode:'host',code:newCode(),typed:'',msg:'Starting…',ping:'',role:''}; render();
+  online={mode:'host',code:newCode(),typed:'',msg:'Starting…',ping:'',role:'',set:online.set||{timed:true,best:1}}; render();
   withPeer(err=>{
     if(err){ failOnline(LOAD_MSG); return }
     const peer=new window.Peer('secretsum-'+online.code); net.peer=peer;
@@ -448,9 +502,11 @@ document.addEventListener('click',e=>{
   else if(a==='go') go();
   else if(a==='peek'){ peek=!peek; render() }
   else if(a==='ohost') hostGame(0);
-  else if(a==='ojoin'){ netClose(); screen='online'; online={mode:'join',code:'',typed:'',msg:'',ping:'',role:''}; render(); $('codebox')?.focus() }
+  else if(a==='ojoin'){ netClose(); screen='online'; online={mode:'join',code:'',typed:'',msg:'',ping:'',role:'',set:online.set}; render(); $('codebox')?.focus() }
   else if(a==='ojoingo') tryJoin();
   else if(a==='ostart'&&online.role==='host') startOnline();
+  else if(a==='set'){ online.set[b.dataset.k2]=b.dataset.k2==='timed'?b.dataset.v==='true':+b.dataset.v; render() }
+  else if(a==='next'&&isHost&&G) hostApply({type:'next'},myRole);
   else if(a==='oping'){ sendMsg({t:'ping',n:performance.now()}); online.ping='Sent…'; render() }
   else if(a==='oretry'){ online.mode='menu'; screen='menu'; render() }
   else if(a==='oleave'){ netClose(); G=null; view=null; sent=false; screen='menu'; online.mode='menu'; render() }
@@ -464,8 +520,15 @@ addEventListener('keydown',e=>{
   if(k.length===1&&ALLOWED.includes(k)||['back','left','right'].includes(k)){ if(editing()){ e.preventDefault(); press(k) } }
 });
 
+// Clock: every phone counts down locally; only the host decides when time is up.
+setInterval(()=>{
+  if(isHost&&G&&G.deadline&&Date.now()>=G.deadline){ timeUp(G); pushViews(); return }
+  const el=$('clock'); if(!el||deadlineLocal==null) return;
+  const ms=Math.max(0,deadlineLocal-performance.now());
+  el.textContent=fmt(ms); el.classList.toggle('low',ms<30000);
+},250);
 render();
-window.__t={check,mark,applyAct,newG,viewFor};
+window.__t={check,mark,applyAct,newG,newMatch,viewFor,timeUp};
 }
 </script>
 </body>
