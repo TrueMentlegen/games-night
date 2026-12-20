@@ -350,7 +350,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
 <main class="app">
   <div class="top">
     <h1><svg class="logo" viewBox="0 0 46 30" aria-hidden="true"><rect class="lb" x="18" y="3" width="25" height="25" rx="7.5"/><circle class="la" cx="15" cy="15" r="12.5"/></svg>Beast Gambit</h1>
-    <span class="badge">V2.0 test</span>
+    <span class="badge">V2.1 test</span>
   </div>
   <nav class="tabs" aria-label="Views">
     <button type="button" class="tab" data-view="play" aria-pressed="true">Play</button>
@@ -759,11 +759,19 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   var PROTO = 1;             // online message version: both phones must run the same one
   var online = { mode: 'menu', code: '', typed: '', msg: '', ping: '' }; // 'menu' | 'host' | 'join' | 'connected' | 'error'
   var net = { peer: null, conn: null, timer: null, opened: false };
+  var onlineGame = false;    // true while an online game is on screen
+  var myRole = null;         // 'A' or 'B' on this phone, online
+  var isHost = false;        // the host's phone is the referee: it holds the full game and runs the rules
+  var G = null;              // host only: the full game state, including both secret orders
+  var lockSent = false;      // joiner only: order sent, waiting for the host
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function sq(x, y) { return '(' + x + ',' + y + ')'; }
-  function label(role) { return 'Player ' + seat[role] + ' (' + role + ')'; }
+  function label(role) {
+    if (onlineGame) return (role === myRole ? 'You' : 'Opponent') + ' (' + role + ')';
+    return 'Player ' + seat[role] + ' (' + role + ')';
+  }
 
   // Our own artwork: Player A is a round token, Player B a rounded square. A crown marks the king.
   function pieceSvg(owner, king) {
@@ -1014,6 +1022,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
       turnLine = pieceSvg(game.turn, false) + '<span>' + esc(label(game.turn)) + '\u2019s turn: ' + esc(R.CARDS[cardNow].name) + '</span>';
       hint = turnHint(legal, cardNow);
     }
+    if (onlineGame && game.phase === 'play') hint = 'Both orders are locked and the first cards are face up. Moves are not switched on yet: they come in V2.2.';
     if (errorLine) hint = errorLine;
 
     var endPanel = '';
@@ -1040,14 +1049,14 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
       endPanel +
       '<div class="board" role="group" aria-label="Game board, 6 columns by 5 rows">' + cells + '</div>' +
       '<div class="panels">' + panelHtml('A', pub) + panelHtml('B', pub) + '</div>' +
-      '<div class="actions two">' +
+      (onlineGame ? '' : '<div class="actions two">' +
         '<button type="button" class="btn primary" data-action="confirm"' + (pending && playing ? '' : ' disabled') + '>Confirm move</button>' +
         '<button type="button" class="btn" data-action="cancel"' + ((selected || pending) && playing ? '' : ' disabled') + '>Cancel</button>' +
-      '</div>' +
-      (playing ? '<button type="button" class="btn hold" data-hold="peek" aria-describedby="holdnote">Hold to view my order (' + esc(label(game.turn)) + ')</button>' +
+      '</div>') +
+      (playing ? '<button type="button" class="btn hold" data-hold="peek" aria-describedby="holdnote">Hold to view my order (' + esc(label(onlineGame ? myRole : game.turn)) + ')</button>' +
         '<p class="note" id="holdnote">Only the player holding the phone should press this. Your order shows while you keep holding.</p>' : '') +
       '<p class="log">' + esc(lastLine || 'No moves yet.') + '</p>' +
-      '<div class="tools"><button type="button" class="btn" data-action="restart">' + (armed === 'restart' ? 'Tap again to restart' : 'Restart game') + '</button></div>' +
+      (onlineGame ? '' : '<div class="tools"><button type="button" class="btn" data-action="restart">' + (armed === 'restart' ? 'Tap again to restart' : 'Restart game') + '</button></div>') +
       '<p class="note">Squares show their x,y position. x counts left to right, y counts top to bottom. The small flags mark each king\u2019s goal square.</p>';
   }
 
@@ -1061,7 +1070,60 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     try { if (net.peer) net.peer.destroy(); } catch (e2) { /* already gone */ }
     net.peer = null; net.conn = null; net.opened = false;
   }
-  function failOnline(msg) { netClose(); online.mode = 'error'; online.msg = msg; render(); }
+  function failOnline(msg) {
+    netClose();
+    onlineGame = false; G = null; lockSent = false;
+    screen = 'online'; online.mode = 'error'; online.msg = msg; render();
+  }
+
+  // The phone only ever holds what its player may see. This rebuilds a game state the screens can use
+  // from the "view" the host sends. The opponent's face-down cards are left empty (null).
+  function stateFromView(v) {
+    var orders = { A: null, B: null }, pos = { A: 0, B: 0 }, played = { A: [], B: [] };
+    ['A', 'B'].forEach(function (p) {
+      var c = v.cards[p];
+      played[p] = c.played.slice();
+      pos[p] = c.played.length;
+      if (p === v.you && v.yourOrder) orders[p] = v.yourOrder.slice();
+      else if (c.locked) {
+        var o = c.played.slice();
+        if (c.faceUp) o.push(c.faceUp);
+        for (var i = 0; i < c.facedown; i++) o.push(null);
+        orders[p] = o;
+      }
+    });
+    return {
+      turn: v.turn, winner: v.winner, winReason: v.winReason, phase: v.phase, arranger: v.arranger,
+      firstRound: v.firstRound, orders: orders, pos: pos, played: played,
+      pieces: v.pieces.map(function (q) { return { id: q.id, owner: q.owner, king: q.king, x: q.x, y: q.y }; })
+    };
+  }
+  function otherRole(r) { return r === 'A' ? 'B' : 'A'; }
+  function pushViews() {
+    game = stateFromView(R.viewFor(G, myRole));
+    sendMsg({ t: 'view', view: R.viewFor(G, otherRole(myRole)) });
+    render();
+  }
+  // Host: apply one action from either player. Only locking an order is switched on in V2.1.
+  function hostApply(action, role) {
+    if (!action || action.type !== 'lockOrder') { if (role !== myRole) sendMsg({ t: 'err', error: 'That action is not switched on yet.' }); return; }
+    var res = R.applyAction(G, { type: 'lockOrder', player: role, order: action.order });
+    if (!res.ok) {
+      if (role === myRole) { errorLine = res.error; render(); } else sendMsg({ t: 'err', error: res.error });
+      return;
+    }
+    G = res.state;
+    pushViews();
+  }
+  function startOnlineGame() { // host taps Start: the coin flip happens here
+    var hostRole = Math.random() < 0.5 ? 'A' : 'B';
+    G = R.newGame();
+    myRole = hostRole; isHost = true; onlineGame = true; lockSent = false;
+    draft = []; selected = null; pending = null; errorLine = ''; lastLine = ''; cover = null; arranging = false;
+    online.mode = 'playing'; screen = 'game';
+    sendMsg({ t: 'start', you: otherRole(hostRole) });
+    pushViews();
+  }
 
   // PeerJS is only fetched when someone taps Play online.
   function withPeer(cb) {
@@ -1098,6 +1160,16 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
         connected('join');
       } else if (m.t === 'bad') {
         failOnline('The other phone has a different version of the game. Reload both pages and try again.');
+      } else if (m.t === 'start' && role === 'join' && (m.you === 'A' || m.you === 'B')) {
+        myRole = m.you; isHost = false; onlineGame = true; lockSent = false;
+        draft = []; selected = null; pending = null; errorLine = ''; lastLine = ''; cover = null; arranging = false;
+        online.mode = 'playing'; screen = 'game';
+      } else if (m.t === 'view' && role === 'join' && onlineGame && m.view) {
+        game = stateFromView(m.view); lockSent = false; errorLine = ''; render();
+      } else if (m.t === 'act' && role === 'host' && onlineGame) {
+        hostApply(m.action, otherRole(myRole));
+      } else if (m.t === 'err' && role === 'join') {
+        lockSent = false; errorLine = String(m.error || 'That did not work.').slice(0, 200); render();
       } else if (m.t === 'ping') {
         sendMsg({ t: 'pong', n: m.n });
       } else if (m.t === 'pong') {
@@ -1106,7 +1178,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
       }
     });
     conn.on('close', function () {
-      if (online.mode === 'connected' || online.mode === 'host' || online.mode === 'join') failOnline('The other phone disconnected.');
+      if (online.mode === 'connected' || online.mode === 'host' || online.mode === 'join' || online.mode === 'playing') failOnline('The other phone disconnected.');
     });
     conn.on('error', function () { failOnline('The connection failed. Try again.'); });
   }
@@ -1149,6 +1221,8 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     });
   }
 
+  function isHostLobby() { return online.mode === 'connected' && online.role === 'host'; }
+
   function onlineScreen() {
     var back = '<button type="button" class="btn full" data-action="oleave">Back to main menu</button>';
     if (online.mode === 'menu') {
@@ -1176,12 +1250,27 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     if (online.mode === 'connected') {
       return '<section class="hero"><div class="okline">Connected</div>' +
         '<p>' + (online.role === 'host' ? 'The other phone has joined your game.' : 'You joined the game.') + ' The two phones can talk to each other.</p>' +
-        '<button type="button" class="btn primary full" data-action="oping">Send a test message</button>' +
+        (online.role === 'host'
+          ? '<button type="button" class="btn primary full" data-action="ostart">Start game (coin flip)</button>'
+          : '<p><b>Waiting for the host to start the game.</b></p>') +
+        '<button type="button" class="btn full" data-action="oping">Send a test message</button>' +
         '<p class="note" aria-live="polite">' + esc(online.ping || 'Tap to check how fast the connection is.') + '</p></section>' +
         '<button type="button" class="btn full" data-action="oleave">Disconnect and go back</button>';
     }
     return '<section class="hero"><h2>Not connected</h2><p class="errline">' + esc(online.msg) + '</p>' +
       '<button type="button" class="btn primary full" data-action="oretry">Try again</button></section>' + back;
+  }
+
+  function onlineGameScreen() {
+    var banner = '<p class="note">Online test (V2.1). The coin flip made you Player ' + myRole + '. Player A arranges and moves first.</p>';
+    var leave = '<div class="tools"><button type="button" class="btn" data-action="oleave">Leave online game</button></div>';
+    if (game.phase === 'arrange' || game.phase === 'rearrange') {
+      if (game.arranger === myRole && !lockSent) return banner + arrangeScreen() + leave;
+      var msg = lockSent ? 'Your order is locked. Waiting for the host\u2026'
+        : 'Waiting for ' + label(game.arranger) + ' to put their cards in a secret order\u2026';
+      return banner + '<section class="hero"><h2>' + esc(msg) + '</h2><p>Nothing to do yet. Your own order stays on this phone until the cards are flipped.</p></section>' + leave;
+    }
+    return banner + boardScreen() + leave;
   }
 
   // ---------- rules tab ----------
@@ -1260,6 +1349,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     }
     if (screen === 'start') { html = startScreen(); key = 'start'; }
     else if (screen === 'flip') { html = flipScreen(); key = 'flip' + (seat ? 'b' : 'a'); }
+    else if (onlineGame && screen === 'game') { html = onlineGameScreen(); key = 'og' + game.phase + game.arranger + (lockSent ? 'l' : '') + game.pos.A + game.pos.B; }
     else if (screen === 'online') { html = onlineScreen(); key = 'online' + online.mode; }
     else if (cover) { html = passScreen(); key = 'pass' + cover.role + game.phase + game.pos.A + game.pos.B; }
     else if (game.phase === 'arrange' || (game.phase === 'rearrange' && arranging)) { html = arrangeScreen(); key = 'arr' + game.arranger + game.phase + game.pos.A + game.pos.B; }
@@ -1290,6 +1380,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
 
   function onSquare(x, y) {
+    if (onlineGame) return;
     if (game.phase !== 'play') return;
     errorLine = '';
     var cardNow = R.faceUp(game, game.turn);
@@ -1324,6 +1415,13 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
 
   function lockOrder() {
+    if (onlineGame) {
+      var act = { type: 'lockOrder', order: draft.slice() };
+      draft = []; disarm(false);
+      if (isHost) hostApply(act, myRole);
+      else { lockSent = true; sendMsg({ t: 'act', action: act }); render(); }
+      return;
+    }
     var role = game.arranger;
     var res = R.applyAction(game, { type: 'lockOrder', player: role, order: draft });
     if (!res.ok) { errorLine = res.error; render(); return; }
@@ -1350,7 +1448,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   // Hold to view: shows only the player-to-move's own order, and only while the button is held down.
   function showPeek() {
     if (!game || game.phase !== 'play') return;
-    var role = game.turn;
+    var role = onlineGame ? myRole : game.turn;
     var v = R.viewFor(game, role);
     var order = v.yourOrder || [];
     var pos = game.pos[role];
@@ -1387,10 +1485,11 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     if (!t || t.disabled) return;
     var a = t.getAttribute('data-action');
     if (a === 'online') { online = { mode: 'menu', code: '', typed: '', msg: '', ping: '' }; screen = 'online'; render(); return; }
+    if (a === 'ostart') { if (isHostLobby()) startOnlineGame(); return; }
     if (a === 'ohost') { hostGame(0); return; }
     if (a === 'ojoin') { online.mode = 'join'; online.msg = ''; render(); return; }
     if (a === 'oretry') { netClose(); online = { mode: 'menu', code: '', typed: '', msg: '', ping: '' }; render(); return; }
-    if (a === 'oleave') { netClose(); screen = 'start'; render(); return; }
+    if (a === 'oleave') { netClose(); onlineGame = false; G = null; lockSent = false; screen = 'start'; render(); return; }
     if (a === 'oping') { sendMsg({ t: 'ping', n: performance.now() }); online.ping = 'Waiting for a reply…'; render(); return; }
     if (a === 'ojoingo') {
       var typed = (online.typed || '').toUpperCase().replace(/\s/g, '');
