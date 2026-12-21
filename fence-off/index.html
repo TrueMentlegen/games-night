@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1020">
+<title>Fence Off</title>
+<meta name="claude:search" content="Fence Off, a two-player strategy board game for one phone or two phones online with a room code. Players place four pieces each on a 7 by 7 board, then take turns moving a piece and adding a wall beside it. Dark midnight look with blue round pieces and orange square pieces. A territory and wall-building game.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#161e48;--tile:#222c63;--ink:#eef1ff;--soft:#a9b2e6;--gold:#f5c542;--a:#5ee0ff;--b:#ffb454;--hint:#7dffb0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Outfit,system-ui,sans-serif;min-height:100vh;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;border:0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{max-width:520px;margin:0 auto;padding:18px 14px 28px}
+.home{color:var(--soft);font-size:14px;text-decoration:none;display:inline-flex;align-items:center;min-height:32px;margin-bottom:4px}
+header{display:flex;justify-content:space-between;align-items:baseline}
+h1{margin:0;font-size:34px;line-height:1.05;font-weight:800}
+h1 span{color:var(--gold)}
+header small{color:var(--soft);font-size:14px}
+.status{margin:14px 0 12px;background:var(--panel);border-radius:16px;padding:12px 14px;min-height:98px}
+.status b{display:flex;align-items:center;gap:9px;font-size:20px;line-height:1.2}
+.status p{margin:5px 0 0;color:var(--soft)}
+.pc{display:block;background:var(--a);border-radius:50%}
+.pc.o1{background:var(--b);border-radius:24%}
+.status .pc{width:20px;height:20px;flex:none}
+</style>
+</head>
+<body>
+<main>
+<a class="home" id="home" href="../">&larr; Games Night</a>
+<header><h1>Fence <span>Off</span></h1><small>Test build V0.3</small></header>
+<div class="status" role="status" aria-live="polite"><b id="who"></b><p id="hint"></p></div>
+<style>
+.frame{background:var(--ink);padding:5px;border-radius:12px}
+#board{position:relative;aspect-ratio:1;background:var(--bg);border-radius:7px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr))}
+.sq{position:relative;padding:0;background:none;display:grid;place-items:center}
+.sq::before{content:"";position:absolute;inset:3px;border-radius:7px;background:var(--tile)}
+.sq .pc{position:relative;width:60%;height:60%}
+.sq.mine .pc{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #eef1ff88}
+.sq.sel .pc{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+
+.sq.go:not(.sel)::after{content:"";position:relative;width:26%;height:26%;border-radius:50%;background:var(--hint)}
+.sq.t0::before{background:#1f6684}.sq.t1::before{background:#85602f}
+.wall{position:absolute;background:var(--ink);border-radius:4px;pointer-events:none;z-index:2}
+.sq.go::before{background:#2c6a5c}
+.wall.last{background:var(--gold)}
+.h{height:8px;width:calc(100%/7 + 4px);transform:translate(-2px,-4px)}
+.v{width:8px;height:calc(100%/7 + 4px);transform:translate(-4px,-2px)}
+.slot{position:absolute;z-index:3;padding:0;background:none;width:calc(100%/7);height:calc(100%/7)}
+.slot::before{content:"";position:absolute;background:var(--hint);border-radius:5px;animation:p 1s infinite alternate}
+.slot.up::before,.slot.down::before{left:4px;right:4px;height:12px}
+.slot.left::before,.slot.right::before{top:4px;bottom:4px;width:12px}
+.slot.up::before{bottom:-6px}.slot.down::before{top:-6px}.slot.left::before{right:-6px}.slot.right::before{left:-6px}
+@keyframes p{to{opacity:.5}}
+.counts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.counts div{background:var(--panel);border-radius:12px;padding:9px 12px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 8px;font-size:15px;border:2px solid transparent}
+.counts div.on{border-color:var(--gold)}
+.counts .pc{width:16px;height:16px;flex:none}
+.counts span:not(.pc){grid-column:2;color:var(--soft)}.counts b{grid-column:2/-1}
+.counts strong{text-align:right;font-size:18px;font-variant-numeric:tabular-nums}
+.act{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{min-height:50px;border-radius:12px;background:var(--panel);font-weight:600}
+.btn.gold{background:var(--gold);color:#1a1400;grid-column:1/-1;font-size:18px}
+.btn.stay{grid-column:1/-1;background:#2c6a5c}
+.btn.wide{grid-column:1/-1}
+.frame{margin-bottom:12px}
+#lobby{background:var(--panel);border-radius:16px;padding:16px;margin-bottom:12px}
+#lobby p{margin:0 0 10px}
+#lobby .code{font-size:46px;font-weight:800;letter-spacing:.12em;color:var(--gold);text-align:center;line-height:1.2}
+#lobby input{width:100%;font:inherit;font-size:28px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;text-align:center;padding:10px;border-radius:12px;border:2px solid var(--tile);background:var(--bg);color:var(--ink);margin:0 0 10px}
+#lobby input:focus{outline:3px solid var(--gold)}
+#lobby .btn{width:100%}
+.note{color:var(--soft);font-size:14px;margin:14px 0 0}
+</style>
+<section id="lobby" hidden></section>
+<div class="frame" id="frame"><div id="board"></div></div>
+<div class="counts" id="left"></div>
+<div class="act">
+<button class="btn gold" id="flip">Play on this phone</button>
+<button class="btn wide" id="host">Make an online game</button>
+<button class="btn wide" id="join">Join a game with a code</button>
+<button class="btn stay" id="stay">Stay here and add a wall</button>
+<button class="btn" id="undo">Undo</button>
+<button class="btn" id="fresh">New game</button>
+</div>
+<p class="note">The game ends when walls separate every blue piece from every orange piece. Each square in your sealed areas is worth 1 point.</p>
+</main>
+<script>
+// ---------- Rules (see SPEC.md) ----------
+const N = 7, PIECES = 4, WALLS = 20, NAMES = ['Blue', 'Orange'];
+const DIRS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
+const inside = (r, c) => r >= 0 && c >= 0 && r < N && c < N;
+
+function newState() {
+  return { phase: 'start', turn: 0, pcs: [], walls: [], left: [WALLS, WALLS], sel: null, note: '' };
+}
+// Name of the wall position on one side of a square. "h-r-c" sits under square r,c and "v-r-c" sits to its right.
+// Returns null on the outer edge of the board.
+function edge(r, c, dir) {
+  const [dr, dc] = DIRS[dir];
+  if (!inside(r + dr, c + dc)) return null;
+  return dr ? `h-${Math.min(r, r + dr)}-${c}` : `v-${r}-${Math.min(c, c + dc)}`;
+}
+const pieceAt = (s, r, c) => s.pcs.findIndex(p => p.r === r && p.c === c);
+
+// Squares one legal step away: no wall in between, on the board, not occupied.
+function steps(s, r, c) {
+  return Object.keys(DIRS).flatMap(d => {
+    const e = edge(r, c, d), nr = r + DIRS[d][0], nc = c + DIRS[d][1];
+    return e && !s.walls.includes(e) && pieceAt(s, nr, nc) < 0 ? [[nr, nc]] : [];
+  });
+}
+// Every square a piece may finish on: 0 (only if it can step away and back), 1 or 2 steps.
+function moves(s, i) {
+  const { r, c } = s.pcs[i], first = steps(s, r, c), out = new Set();
+  if (first.length) out.add(r + ',' + c);
+  for (const [a, b] of first) {
+    out.add(a + ',' + b);
+    for (const [x, y] of steps(s, a, b)) out.add(x + ',' + y);
+  }
+  return out;
+}
+// Sides of a piece where a wall can still go.
+function wallSides(s, i) {
+  const { r, c } = s.pcs[i];
+  return Object.keys(DIRS).filter(d => { const e = edge(r, c, d); return e && !s.walls.includes(e); });
+}
+const canPlay = (s, who) => s.left[who] > 0 && s.pcs.some((p, i) => p.o === who && moves(s, i).size > 0);
+
+// Groups of squares joined without crossing a wall, with who has pieces in each.
+function areas(s) {
+  const seen = new Set(), out = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    if (seen.has(r + ',' + c)) continue;
+    const cells = [[r, c]], owners = new Set();
+    seen.add(r + ',' + c);
+    for (const [a, b] of cells) {
+      const i = pieceAt(s, a, b);
+      if (i >= 0) owners.add(s.pcs[i].o);
+      for (const d in DIRS) {
+        const e = edge(a, b, d), x = a + DIRS[d][0], y = b + DIRS[d][1];
+        if (e && !s.walls.includes(e) && !seen.has(x + ',' + y)) { seen.add(x + ',' + y); cells.push([x, y]); }
+      }
+    }
+    out.push({ cells, owners: [...owners] });
+  }
+  return out;
+}
+const separated = s => areas(s).every(a => a.owners.length < 2);
+// 1 point per square in areas holding only your pieces. Mixed and empty areas score for nobody.
+const score = s => [0, 1].map(o => areas(s).reduce((n, a) => n + (a.owners.length === 1 && a.owners[0] === o ? a.cells.length : 0), 0));
+
+function place(s, r, c) {
+  if (s.phase !== 'place' || !Number.isInteger(r) || !Number.isInteger(c) || !inside(r, c) || pieceAt(s, r, c) >= 0) return false;
+  s.pcs.push({ o: s.turn, r, c });
+  s.turn = 1 - s.turn;
+  s.note = '';
+  if (s.pcs.length === PIECES * 2) s.phase = 'move';
+  return true;
+}
+function move(s, i, r, c) {
+  if (s.phase !== 'move' || s.pcs[i]?.o !== s.turn || !moves(s, i).has(r + ',' + c)) return false;
+  Object.assign(s.pcs[i], { r, c });
+  s.sel = i;
+  s.phase = 'wall';
+  s.note = '';
+  return true;
+}
+function wall(s, dir) {
+  if (s.phase !== 'wall' || !wallSides(s, s.sel).includes(dir)) return false;
+  const p = s.pcs[s.sel];
+  s.walls.push(edge(p.r, p.c, dir));
+  s.left[s.turn]--;
+  s.sel = null;
+  s.phase = 'move';
+  if (separated(s)) { s.phase = 'over'; s.note = 'Every piece is separated. '; return true; }
+  const next = 1 - s.turn;
+  if (canPlay(s, next)) s.turn = next;
+  else if (canPlay(s, s.turn)) s.note = `${NAMES[next]} can't take a turn, so it's skipped. `;
+  else { s.phase = 'over'; s.note = s.left[0] + s.left[1] ? 'Nobody can take another turn. ' : 'All the walls are used. '; }
+  return true;
+}
+
+// ---------- Screen and online play ----------
+{
+  const $ = id => document.getElementById(id), board = $('board');
+  const PROTO = 'fenceoff-0.3', ROOM = 'fenceoff-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  // screen: menu, game, host (showing a code), join (typing a code), joining, lobby (connected), lost
+  let s = newState(), past = [], sure = false, screen = 'menu';
+  let me = null;               // online: 0 = host (Blue), 1 = joiner (Orange). null = one phone.
+  let code = '', msg = '';
+  const net = { peer: null, conn: null, timer: null };
+  const piece = o => `<span class="pc o${o}"></span>`;
+  const myTurn = () => me === null || s.turn === me;
+
+  function flipCoin() {
+    s = newState(); past = [];
+    s.phase = 'place';
+    s.turn = Math.random() < .5 ? 0 : 1;
+    s.note = `${NAMES[s.turn]} won the coin flip. `;
+    screen = 'game';
+  }
+
+  // Every action goes through here. The host's phone is the referee and checks each one.
+  const saved = () => JSON.stringify({ ...s, sel: s.phase === 'wall' ? s.sel : null });
+  function apply(a, who) {
+    if (screen !== 'game' || !a || who !== null && who !== s.turn) return false;
+    const before = saved();
+    const ok = a.k === 'place' ? place(s, a.r, a.c) : a.k === 'move' ? move(s, a.i, a.r, a.c) : a.k === 'wall' ? wall(s, a.dir) : false;
+    if (ok) past.push(before);
+    else if (a.k === 'back' && s.phase === 'wall' && past.length) { s = JSON.parse(past.pop()); return true; }
+    return ok;
+  }
+  function act(a) {
+    if (me === 1) { if (myTurn()) send({ t: 'act', a }); return; }
+    if (apply(a, me) && me === 0) sendState();
+  }
+
+  // ----- Network (PeerJS, same as our other games) -----
+  const send = m => { try { if (net.conn?.open) net.conn.send(m); } catch {} };
+  const sendState = () => send({ t: 'state', s: JSON.parse(saved()) });
+  function closeNet() {
+    clearTimeout(net.timer);
+    const { conn, peer } = net;
+    net.conn = net.peer = null;
+    try { conn?.close(); } catch {}
+    try { peer?.destroy(); } catch {}
+  }
+  function lost(why) { closeNet(); me = null; s = newState(); past = []; sure = false; screen = 'lost'; msg = why; draw(); }
+  function toMenu() { closeNet(); me = null; s = newState(); past = []; sure = false; msg = ''; screen = 'menu'; draw(); }
+
+  const int = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+  const goodState = x => x && ['place', 'move', 'wall', 'over'].includes(x.phase) && int(x.turn, 1)
+    && Array.isArray(x.pcs) && x.pcs.length <= PIECES * 2 && x.pcs.every(p => p && int(p.o, 1) && int(p.r, N - 1) && int(p.c, N - 1))
+    && Array.isArray(x.walls) && x.walls.every(w => /^[hv]-[0-6]-[0-6]$/.test(w))
+    && Array.isArray(x.left) && x.left.length === 2 && x.left.every(n => int(n, WALLS))
+    && (x.phase === 'wall' ? int(x.sel, x.pcs.length - 1) : x.sel === null) && typeof x.note === 'string';
+
+  const OLD = 'The two phones have different versions of the game. Reload the page on both and try again.';
+  function attach(conn, role) {
+    net.conn = conn;
+    let hello = false;
+    const opened = () => { if (role === 1 && !hello) { hello = true; send({ t: 'hello', v: PROTO }); } };
+    const joined = () => { clearTimeout(net.timer); me = role; screen = 'lobby'; draw(); };
+    conn.on('open', opened);
+    if (conn.open) opened();
+    conn.on('data', m => {
+      if (net.conn !== conn || !m || typeof m !== 'object') return;
+      if (role === 0) {
+        if (m.t === 'hello' && screen === 'host') {
+          if (m.v !== PROTO) { send({ t: 'bad' }); setTimeout(() => net.conn === conn && lost(OLD), 300); return; }
+          send({ t: 'welcome' }); joined();
+        } else if (m.t === 'act') { if (apply(m.a, 1)) draw(); sendState(); }
+      } else if (m.t === 'welcome') joined();
+      else if (m.t === 'bad') lost(OLD);
+      else if (m.t === 'state' && me === 1 && goodState(m.s)) { s = m.s; screen = 'game'; draw(); }
+    });
+    conn.on('close', () => { if (net.conn === conn) lost('The other phone disconnected.'); });
+    conn.on('error', () => { if (net.conn === conn) lost('The connection failed. Try again.'); });
+  }
+  function withPeer(go) {
+    const want = screen, fail = () => screen === want && lost('Could not load the connection tool. Check your internet and try again. Online play only works from the Games Night web address, not inside Claude.');
+    if (window.Peer) return go();
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+    sc.onload = () => { if (screen !== want) return; window.Peer ? go() : fail(); };
+    sc.onerror = fail;
+    document.head.append(sc);
+  }
+  function hostGame(tries = 0) {
+    closeNet(); screen = 'host'; msg = 'Setting up…';
+    code = Array.from({ length: 5 }, () => ALPHA[Math.random() * ALPHA.length | 0]).join('');
+    draw();
+    withPeer(() => {
+      const peer = net.peer = new Peer(ROOM + code), live = () => net.peer === peer;
+      peer.on('open', () => { if (live()) { msg = 'Waiting for the other phone…'; draw(); } });
+      peer.on('connection', c => { if (!live() || net.conn) { try { c.close(); } catch {} } else attach(c, 0); });
+      peer.on('error', e => {
+        if (!live()) return;
+        if (e?.type === 'unavailable-id' && tries < 3) hostGame(tries + 1);
+        else if (screen === 'host') lost('Could not start a game. If you opened this inside Claude, use the Games Night web address. Otherwise check your internet.');
+      });
+    });
+  }
+  function joinGame() {
+    code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 5) { msg = 'The code has 5 characters.'; draw(); return; }
+    closeNet(); screen = 'joining'; draw();
+    withPeer(() => {
+      const peer = net.peer = new Peer(), live = () => net.peer === peer;
+      net.timer = setTimeout(() => live() && lost('Could not reach that game. Check the code, and that the other phone is still waiting.'), 15000);
+      peer.on('open', () => { if (live()) attach(peer.connect(ROOM + code, { reliable: true }), 1); });
+      peer.on('error', e => {
+        if (!live() || screen !== 'joining') return;
+        lost(e?.type === 'peer-unavailable' ? 'No game found with that code. Check it and try again.' : 'Could not connect. Check your internet and try again.');
+      });
+    });
+  }
+
+  // ----- Drawing -----
+  function drawLobby() {
+    const L = {
+      host: ['Your game code', `<p class="code">${code}</p><p>On the other phone, open Fence Off and tap Join a game with a code.</p>`, msg],
+      join: ['Join a game', `<label for="code">Type the code from the other phone</label><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${code.replace(/[^A-Z0-9]/g, '')}"><button class="btn gold" id="go">Join</button>`, msg || '5 letters and numbers.'],
+      joining: ['Joining', `<p class="code">${code}</p>`, 'Connecting…'],
+      lobby: ['Connected', `<p>You are ${NAMES[me]}. A coin flip decides who goes first.</p>` + (me === 0 ? '<button class="btn gold" id="begin">Flip the coin and start</button>' : ''), me === 0 ? 'The other phone has joined.' : 'Waiting for the other player to start.'],
+      lost: ['Not connected', '', msg]
+    }[screen];
+    $('who').textContent = L[0];
+    $('hint').textContent = L[2];
+    $('lobby').innerHTML = L[1];
+    $('lobby').hidden = !L[1];
+    if (screen === 'join') {
+      $('go').onclick = joinGame;
+      $('code').onkeydown = e => { if (e.key === 'Enter') joinGame(); };
+    }
+    if ($('begin')) $('begin').onclick = () => { flipCoin(); sendState(); draw(); };
+  }
+
+  function draw() {
+    const menu = screen === 'menu', game = screen === 'game', over = game && s.phase === 'over';
+    $('home').hidden = me !== null; // no accidental exit while connected
+    $('frame').hidden = !menu && !game;
+    $('left').hidden = !game;
+    $('flip').hidden = !(menu || over && me !== 1);
+    $('flip').textContent = menu ? 'Play on this phone' : 'Play again';
+    $('host').hidden = $('join').hidden = !menu;
+    $('stay').hidden = $('undo').hidden = true;
+    $('fresh').hidden = menu;
+    $('fresh').classList.toggle('wide', !game || me !== null);
+    $('fresh').textContent = sure ? (me === null ? 'Tap again to quit' : 'Tap again to leave') : !game ? 'Back' : me === null ? 'Quit game' : 'Leave game';
+    $('lobby').hidden = true;
+    if (!menu && !game) return drawLobby();
+
+    const mine = myTurn();
+    const can = s.phase === 'move' && mine && s.sel !== null ? moves(s, s.sel) : new Set();
+    const live = /move|wall|over/.test(s.phase), pts = live ? score(s) : [0, 0], tint = {};
+    if (live) for (const a of areas(s)) if (a.owners.length === 1) for (const q of a.cells) tint[q] = 't' + a.owners[0];
+    const spare = N * N - pts[0] - pts[1];
+    let h = '';
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const i = pieceAt(s, r, c), p = s.pcs[i], go = can.has(r + ',' + c);
+      const cls = ['sq', tint[[r, c]], go && 'go', i >= 0 && i === s.sel && 'sel', s.phase === 'move' && mine && p?.o === s.turn && moves(s, i).size && 'mine'].filter(Boolean).join(' ');
+      h += `<button class="${cls}" data-r="${r}" data-c="${c}" aria-label="Row ${r + 1}, column ${c + 1}${p ? ', ' + NAMES[p.o] + ' piece' : ''}${go ? ', can move here' : ''}">${p ? piece(p.o) : ''}</button>`;
+    }
+    const pct = n => n * 100 / N + '%';
+    s.walls.forEach((w, k) => {
+      const [t, r, c] = w.split('-').map((x, j) => j ? +x : x);
+      h += `<i class="wall ${t}${k === s.walls.length - 1 ? ' last' : ''}" style="top:${pct(t === 'h' ? r + 1 : r)};left:${pct(t === 'v' ? c + 1 : c)}"></i>`;
+    });
+    if (s.phase === 'wall' && mine) {
+      const p = s.pcs[s.sel];
+      for (const d of wallSides(s, s.sel))
+        h += `<button class="slot ${d}" data-dir="${d}" style="top:${pct(p.r + DIRS[d][0])};left:${pct(p.c + DIRS[d][1])}" aria-label="Put the wall on the ${{ up: 'top', down: 'bottom' }[d] || d} side"></button>`;
+    }
+    board.innerHTML = h;
+
+    const who = me === null ? NAMES[s.turn] : mine ? 'Your turn' : NAMES[s.turn];
+    const wait = 'Waiting for the other player.';
+    const top = pts[0] > pts[1] ? 0 : 1, tie = pts[0] === pts[1];
+    const T = menu ? ['Ready to play?', 'Share one phone, or play on two phones with a code.'] : {
+      place: [`${who}: ${mine ? 'place a piece' : 'placing a piece'}`, mine ? `Tap any empty square. ${PIECES - s.pcs.filter(p => p.o === s.turn).length} left to place.` : wait],
+      move: [`${who}: ${mine ? 'move a piece' : 'choosing a move'}`, !mine ? wait : s.sel === null ? 'Tap one of your pieces.' : can.size ? 'Tap a green square, or use Stay here below.' : "That piece can't move. Pick another."],
+      wall: [`${who}: ${mine ? 'add a wall' : 'adding a wall'}`, mine ? 'Tap a green line beside the piece you moved.' : wait],
+      over: [tie ? `It's a draw, ${pts[0]} each` : `${me === null ? NAMES[top] + ' wins' : top === me ? 'You win' : 'You lose'}, ${pts[me === null ? top : me]} to ${pts[1 - (me === null ? top : me)]}`,
+        (spare ? `${spare} square${spare > 1 ? 's' : ''} scored for nobody.` : 'Every square was claimed.') + (me === 1 ? ' The other player can start a new game.' : '')]
+    }[s.phase];
+    $('who').innerHTML = (menu || over && tie ? '' : piece(over ? top : s.turn)) + T[0];
+    $('hint').textContent = (game ? s.note : '') + T[1];
+    $('left').innerHTML = [0, 1].map(o => `<div class="${o === s.turn && game && !over ? 'on' : ''}">${piece(o)}<b>${NAMES[o]}${o === me ? ' (you)' : ''}</b><span>Points</span><strong>${pts[o]}</strong><span>Walls left</span><strong>${s.left[o]}</strong></div>`).join('');
+    $('stay').hidden = !can.size;
+    if (game) {
+      const back = s.phase === 'wall';
+      $('undo').hidden = me !== null && !(back && mine);
+      $('undo').disabled = me === null && !past.length;
+      $('undo').textContent = back ? 'Take back move' : 'Undo';
+      if (!$('undo').hidden) $('fresh').classList.remove('wide');
+    }
+  }
+
+  // ----- Taps -----
+  board.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || screen !== 'game' || !myTurn()) return;
+    sure = false;
+    if (b.dataset.dir) act({ k: 'wall', dir: b.dataset.dir });
+    else {
+      const r = +b.dataset.r, c = +b.dataset.c, i = pieceAt(s, r, c);
+      if (s.phase === 'place') act({ k: 'place', r, c });
+      else if (s.phase === 'move') {
+        if (s.sel !== null && moves(s, s.sel).has(r + ',' + c)) act({ k: 'move', i: s.sel, r, c });
+        else s.sel = i >= 0 && s.pcs[i].o === s.turn ? i : null;
+      }
+    }
+    draw();
+  });
+  $('flip').onclick = () => { flipCoin(); if (me === 0) sendState(); draw(); };
+  $('host').onclick = () => hostGame();
+  $('join').onclick = () => { screen = 'join'; code = msg = ''; draw(); $('code').focus(); };
+  $('stay').onclick = () => { const p = s.pcs[s.sel]; sure = false; act({ k: 'move', i: s.sel, r: p.r, c: p.c }); draw(); };
+  $('undo').onclick = () => {
+    sure = false;
+    if (me !== null) act({ k: 'back' });
+    else if (past.length) s = JSON.parse(past.pop());
+    draw();
+  };
+  $('fresh').onclick = () => {
+    if (screen !== 'game' || s.phase === 'over' || sure) return toMenu();
+    sure = true; draw();
+  };
+
+  // Keeps a one-phone game going if the page updates while it's open inside Claude.
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => me === null && screen === 'game' ? { s, past } : {});
+  const boot = d => { if (d?.s) { s = d.s; past = d.past || []; screen = s.phase === 'start' ? 'menu' : 'game'; } draw(); };
+  if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+}
+</script>
+</body>
+</html>
