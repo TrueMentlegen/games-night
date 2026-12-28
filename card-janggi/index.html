@@ -349,10 +349,10 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
 </style>
 
 <main class="app">
-  <a class="home" href="../">&larr; Games Night</a>
+  <a class="home" id="home" href="../">&larr; Games Night</a>
   <div class="top">
     <h1><svg class="logo" viewBox="0 0 46 30" aria-hidden="true"><rect class="lb" x="18" y="3" width="25" height="25" rx="7.5"/><circle class="la" cx="15" cy="15" r="12.5"/></svg>Card Janggi</h1>
-    <span class="badge">V2.1 test</span>
+    <span class="badge">V2.2</span>
   </div>
   <nav class="tabs" aria-label="Views">
     <button type="button" class="tab" data-view="play" aria-pressed="true">Play</button>
@@ -758,14 +758,16 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   var view = 'play';         // 'play' | 'rules'. Switching to Rules never touches the game.
   var tryCard = 'rat';       // Rules tab: which card the example shows
   var tryPos = { x: 3, y: 3 }; // Rules tab: where the example piece sits
-  var PROTO = 1;             // online message version: both phones must run the same one
-  var online = { mode: 'menu', code: '', typed: '', msg: '', ping: '' }; // 'menu' | 'host' | 'join' | 'connected' | 'error'
+  var PROTO = 2;             // online message version: both phones must run the same one
+  var online = { mode: 'menu', code: '', typed: '', msg: '' }; // 'menu' | 'host' | 'join' | 'connected' | 'error'
   var net = { peer: null, conn: null, timer: null, opened: false };
   var onlineGame = false;    // true while an online game is on screen
   var myRole = null;         // 'A' or 'B' on this phone, online
   var isHost = false;        // the host's phone is the referee: it holds the full game and runs the rules
   var G = null;              // host only: the full game state, including both secret orders
   var lockSent = false;      // joiner only: order sent, waiting for the host
+  var moveSent = false;      // joiner only: move or skip sent, waiting for the host
+  var gone = false;          // the other player left after the result, so it stays on screen
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -774,6 +776,9 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     if (onlineGame) return (role === myRole ? 'You' : 'Opponent') + ' (' + role + ')';
     return 'Player ' + seat[role] + ' (' + role + ')';
   }
+  function mine(role) { return onlineGame && role === myRole; }
+  function whose(role) { return mine(role) ? 'Your' : (onlineGame ? 'Opponent' : label(role)) + '\u2019s'; }
+  function wins(role) { return mine(role) ? 'You win' : (onlineGame ? 'Your opponent' : label(role)) + ' wins'; }
 
   // Our own artwork: Player A is a round token, Player B a rounded square. A crown marks the king.
   function pieceSvg(owner, king) {
@@ -874,11 +879,11 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     }).join('');
     return '<section class="hero start">' +
       '<div class="five" aria-hidden="true">' + five + '</div>' +
-      '<h2>Two players, one phone.</h2>' +
-      '<p>You pass the phone back and forth. Each player secretly puts five animal cards in order, then flips them one at a time to move pieces.</p>' +
+      '<h2>Two players, five secret cards.</h2>' +
+      '<p>Share one phone and pass it back and forth, or play on two phones with a code. Each player secretly puts five animal cards in order, then flips them one at a time to move pieces.</p>' +
       '<p>Win by capturing the enemy king, or by walking your king onto the square where the enemy king started.</p>' +
       '<button type="button" class="btn primary full" data-action="start">New game (one phone)</button>' +
-      '<button type="button" class="btn full" data-action="online">Play online (test)</button>' +
+      '<button type="button" class="btn full" data-action="online">Play online</button>' +
       '</section>' +
       '<section class="legend"><p class="label">The five cards</p><ul class="lgl">' + legend + '</ul>' +
       '<p class="note">Each player has their own set of the same five cards. A card moves any one of your pieces.</p></section>';
@@ -1015,31 +1020,37 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     var turnLine, hint;
     var skipper = R.mustSkip(game);
     if (game.phase === 'over') {
-      turnLine = pieceSvg(game.winner, true) + '<span>' + esc(label(game.winner)) + ' wins</span>';
+      turnLine = pieceSvg(game.winner, true) + '<span>' + esc(wins(game.winner)) + '</span>';
       hint = 'The game is over.';
     } else if (game.phase === 'rearrange') {
-      turnLine = pieceSvg(game.arranger, false) + '<span>' + esc(label(game.arranger)) + ' re-arranges</span>';
-      hint = 'They used their last card and put all 5 cards in a new secret order before play carries on.';
+      turnLine = pieceSvg(game.arranger, false) + '<span>' + (mine(game.arranger) ? 'You re-arrange' : (onlineGame ? 'Opponent' : esc(label(game.arranger))) + ' re-arranges') + '</span>';
+      hint = mine(game.arranger) ? 'Look at the board, then put all 5 cards in a new secret order.'
+        : 'They used their last card and put all 5 cards in a new secret order before play carries on.';
     } else {
-      turnLine = pieceSvg(game.turn, false) + '<span>' + esc(label(game.turn)) + '\u2019s turn: ' + esc(R.CARDS[cardNow].name) + '</span>';
+      turnLine = pieceSvg(game.turn, false) + '<span>' + esc(whose(game.turn)) + ' turn: ' + esc(R.CARDS[cardNow].name) + '</span>';
       hint = turnHint(legal, cardNow);
     }
-    if (onlineGame && game.phase === 'play') hint = 'Both orders are locked and the first cards are face up. Moves are not switched on yet: they come in V2.2.';
+    if (onlineGame && playing && (moveSent || !mine(game.turn))) hint = moveSent ? 'Sending\u2026' : 'Waiting for the other player.';
     if (errorLine) hint = errorLine;
 
     var endPanel = '';
     if (game.phase === 'over') {
       var goal = R.KING_START[R.other(game.winner)];
-      endPanel = '<section class="winner"><h2>' + esc(label(game.winner)) + ' wins</h2><p>' +
-        (game.winReason === 'king-captured' ? 'They captured the enemy king.' : 'Their king reached ' + sq(goal.x, goal.y) + ', the enemy king\u2019s start square.') +
-        '</p><div class="row"><button type="button" data-action="again">Play again (new coin flip)</button>' +
-        '<button type="button" data-action="menu">Main menu</button></div></section>';
+      endPanel = '<section class="winner"><h2>' + esc(wins(game.winner)) + '</h2><p>' +
+        (game.winReason === 'king-captured' ? (mine(game.winner) ? 'You' : 'They') + ' captured the enemy king.' : (mine(game.winner) ? 'Your' : 'Their') + ' king reached ' + sq(goal.x, goal.y) + ', the enemy king\u2019s start square.') +
+        '</p>' + (!onlineGame
+          ? '<div class="row"><button type="button" data-action="again">Play again (new coin flip)</button><button type="button" data-action="menu">Main menu</button></div>'
+          : gone ? '<p>The other player has left.</p>'
+          : isHost ? '<button type="button" data-action="ostart">Play again (new coin flip)</button>'
+          : '<p>The other player can start a new game.</p>') + '</section>';
+    } else if (onlineGame && (moveSent || !mine(game.phase === 'rearrange' ? game.arranger : game.turn))) {
+      // Not this phone's turn, so there is nothing to press.
     } else if (game.phase === 'rearrange') {
-      endPanel = '<section class="winner"><h2>' + esc(label(game.arranger)) + ' must re-arrange</h2><p>' +
-        'Turn the phone away from the other player, then tap the button to put all 5 cards in a new secret order.</p>' +
+      endPanel = '<section class="winner"><h2>' + (onlineGame ? 'You' : esc(label(game.arranger))) + ' must re-arrange</h2><p>' +
+        (onlineGame ? 'T' : 'Turn the phone away from the other player, then t') + 'ap the button to put all 5 cards in a new secret order.</p>' +
         '<button type="button" data-action="rearrange">Re-arrange my cards</button></section>';
     } else if (skipper) {
-      endPanel = '<section class="winner"><h2>No legal move</h2><p>' + esc(label(skipper)) + ' cannot move any piece with the ' +
+      endPanel = '<section class="winner"><h2>No legal move</h2><p>' + (onlineGame ? 'You' : esc(label(skipper))) + ' cannot move any piece with the ' +
         esc(R.CARDS[cardNow].name) + '. The turn is skipped and the card counts as used.</p>' +
         '<button type="button" data-action="skip">Skip turn</button></section>';
     }
@@ -1051,18 +1062,18 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
       endPanel +
       '<div class="board" role="group" aria-label="Game board, 6 columns by 5 rows">' + cells + '</div>' +
       '<div class="panels">' + panelHtml('A', pub) + panelHtml('B', pub) + '</div>' +
-      (onlineGame ? '' : '<div class="actions two">' +
+      (onlineGame && !(playing && mine(game.turn)) ? '' : '<div class="actions two">' +
         '<button type="button" class="btn primary" data-action="confirm"' + (pending && playing ? '' : ' disabled') + '>Confirm move</button>' +
         '<button type="button" class="btn" data-action="cancel"' + ((selected || pending) && playing ? '' : ' disabled') + '>Cancel</button>' +
       '</div>') +
-      (playing ? '<button type="button" class="btn hold" data-hold="peek" aria-describedby="holdnote">Hold to view my order (' + esc(label(onlineGame ? myRole : game.turn)) + ')</button>' +
-        '<p class="note" id="holdnote">Only the player holding the phone should press this. Your order shows while you keep holding.</p>' : '') +
+      (playing ? '<button type="button" class="btn hold" data-hold="peek" aria-describedby="holdnote">Hold to view my order' + (onlineGame ? '' : ' (' + esc(label(game.turn)) + ')') + '</button>' +
+        '<p class="note" id="holdnote">' + (onlineGame ? '' : 'Only the player holding the phone should press this. ') + 'Your order shows while you keep holding.</p>' : '') +
       '<p class="log">' + esc(lastLine || 'No moves yet.') + '</p>' +
       (onlineGame ? '' : '<div class="tools"><button type="button" class="btn" data-action="restart">' + (armed === 'restart' ? 'Tap again to restart' : 'Restart game') + '</button></div>') +
       '<p class="note">Squares show their x,y position. x counts left to right, y counts top to bottom. The small flags mark each king\u2019s goal square.</p>';
   }
 
-  // ---------- online lobby (V2.0: connection test only) ----------
+  // ---------- online play ----------
   var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I so codes are easy to read out
   function newCode() { var c = ''; for (var i = 0; i < 5; i++) c += ALPHA.charAt(Math.floor(Math.random() * ALPHA.length)); return c; }
 
@@ -1074,7 +1085,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
   function failOnline(msg) {
     netClose();
-    onlineGame = false; G = null; lockSent = false;
+    onlineGame = false; G = null; lockSent = false; moveSent = false; arranging = false;
     screen = 'online'; online.mode = 'error'; online.msg = msg; render();
   }
 
@@ -1101,26 +1112,39 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     };
   }
   function otherRole(r) { return r === 'A' ? 'B' : 'A'; }
+  // Send each phone what its player may see, plus the line that describes the last move.
   function pushViews() {
     game = stateFromView(R.viewFor(G, myRole));
-    sendMsg({ t: 'view', view: R.viewFor(G, otherRole(myRole)) });
+    sendMsg({ t: 'view', view: R.viewFor(G, otherRole(myRole)), log: lastLine });
     render();
   }
-  // Host: apply one action from either player. Only locking an order is switched on in V2.1.
+  // Host: apply one action from either player. The rules code checks it, so a wrong or late one is refused.
   function hostApply(action, role) {
-    if (!action || action.type !== 'lockOrder') { if (role !== myRole) sendMsg({ t: 'err', error: 'That action is not switched on yet.' }); return; }
-    var res = R.applyAction(G, { type: 'lockOrder', player: role, order: action.order });
+    var a = action || {};
+    var res = R.applyAction(G, { type: a.type, player: role, order: a.order, pieceId: a.pieceId, to: a.to });
     if (!res.ok) {
       if (role === myRole) { errorLine = res.error; render(); } else sendMsg({ t: 'err', error: res.error });
       return;
     }
     G = res.state;
+    if (a.type === 'lockOrder') { if (role === myRole) arranging = false; }
+    else {
+      lastLine = a.type === 'skip' ? describeSkip(res.event) : describe(res.event);
+      selected = null; pending = null;
+    }
+    errorLine = '';
     pushViews();
+  }
+  // Either phone: play a move or skip. The joiner's phone asks the host's phone.
+  function playOnline(action) {
+    if (isHost) { hostApply(action, myRole); return; }
+    moveSent = true; selected = null; pending = null; errorLine = '';
+    sendMsg({ t: 'act', action: action }); render();
   }
   function startOnlineGame() { // host taps Start: the coin flip happens here
     var hostRole = Math.random() < 0.5 ? 'A' : 'B';
     G = R.newGame();
-    myRole = hostRole; isHost = true; onlineGame = true; lockSent = false;
+    myRole = hostRole; isHost = true; onlineGame = true; lockSent = false; moveSent = false; gone = false;
     draft = []; selected = null; pending = null; errorLine = ''; lastLine = ''; cover = null; arranging = false;
     online.mode = 'playing'; screen = 'game';
     sendMsg({ t: 'start', you: otherRole(hostRole) });
@@ -1140,7 +1164,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
 
   function connected(role) {
     clearTimeout(net.timer);
-    online.mode = 'connected'; online.role = role; online.ping = ''; render();
+    online.mode = 'connected'; online.role = role; render();
   }
   function sendMsg(m) { try { if (net.conn && net.conn.open) net.conn.send(m); } catch (e) { /* the close event will report it */ } }
 
@@ -1153,8 +1177,8 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     }
     if (conn.open) opened(); else conn.on('open', opened);
     conn.on('data', function (m) {
-      if (!m || typeof m !== 'object') return;
-      if (m.t === 'hello' && role === 'host') {
+      if (net.conn !== conn || !m || typeof m !== 'object') return;
+      if (m.t === 'hello' && role === 'host' && online.mode === 'host') {
         if (m.v !== PROTO) { sendMsg({ t: 'bad', v: PROTO }); failOnline('The other phone has a different version of the game. Reload both pages and try again.'); return; }
         sendMsg({ t: 'welcome', v: PROTO });
         connected('host');
@@ -1163,43 +1187,57 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
       } else if (m.t === 'bad') {
         failOnline('The other phone has a different version of the game. Reload both pages and try again.');
       } else if (m.t === 'start' && role === 'join' && (m.you === 'A' || m.you === 'B')) {
-        myRole = m.you; isHost = false; onlineGame = true; lockSent = false;
+        myRole = m.you; isHost = false; onlineGame = true; lockSent = false; moveSent = false; gone = false;
         draft = []; selected = null; pending = null; errorLine = ''; lastLine = ''; cover = null; arranging = false;
         online.mode = 'playing'; screen = 'game';
       } else if (m.t === 'view' && role === 'join' && onlineGame && m.view) {
-        game = stateFromView(m.view); lockSent = false; errorLine = ''; render();
+        if (m.view.phase !== 'rearrange') arranging = false;
+        game = stateFromView(m.view); lockSent = false; moveSent = false; selected = null; pending = null; errorLine = '';
+        lastLine = String(m.log || '').slice(0, 200);
+        render();
       } else if (m.t === 'act' && role === 'host' && onlineGame) {
         hostApply(m.action, otherRole(myRole));
       } else if (m.t === 'err' && role === 'join') {
-        lockSent = false; errorLine = String(m.error || 'That did not work.').slice(0, 200); render();
-      } else if (m.t === 'ping') {
-        sendMsg({ t: 'pong', n: m.n });
-      } else if (m.t === 'pong') {
-        online.ping = 'Reply in ' + Math.max(1, Math.round(performance.now() - m.n)) + ' ms.';
-        render();
+        lockSent = false; moveSent = false; errorLine = String(m.error || 'That did not work.').slice(0, 200); render();
       }
     });
-    conn.on('close', function () {
-      if (online.mode === 'connected' || online.mode === 'host' || online.mode === 'join' || online.mode === 'playing') failOnline('The other phone disconnected.');
-    });
-    conn.on('error', function () { failOnline('The connection failed. Try again.'); });
+    function ended(why) {
+      if (net.conn !== conn) return;
+      if (online.mode === 'host') { net.conn = null; net.opened = false; return; } // they gave up before joining, so keep waiting
+      if (onlineGame && game.phase === 'over') { netClose(); gone = true; render(); return; } // keep the result on screen
+      failOnline(why);
+    }
+    conn.on('close', function () { ended('The other phone disconnected.'); });
+    conn.on('error', function () { ended('The connection failed. Try again.'); });
   }
+
+  var ROOM = 'beastgambit-'; // hidden room name: the game's old title
+  function linked() { return online.mode === 'connected' || online.mode === 'playing'; }
 
   function hostGame(tries) {
     netClose();
-    online = { mode: 'host', code: newCode(), typed: '', msg: 'Starting…', ping: '' };
+    var mine = online = { mode: 'host', code: newCode(), typed: '', msg: 'Starting\u2026' };
     render();
     withPeer(function (err) {
+      if (online !== mine) return; // they went back while it was loading
       if (err) { failOnline(LOAD_MSG); return; }
-      // The hidden room name keeps the old title, so a phone with the page already open can still connect.
-      var peer = new window.Peer('beastgambit-' + online.code);
-      net.peer = peer;
-      peer.on('open', function () { online.msg = 'Waiting for the other phone…'; render(); });
+      var peer = net.peer = new window.Peer(ROOM + online.code), ready = false;
+      function live() { return net.peer === peer; }
+      function say(t) { online.msg = t; render(); }
+      // Phones often cut the connection while you switch apps to send the code, so pick it up again.
+      function retry() {
+        if (!live() || linked()) { document.removeEventListener('visibilitychange', retry); return; }
+        if (ready && peer.disconnected && !peer.destroyed && !document.hidden) { try { peer.reconnect(); } catch (e) { /* tries again next time */ } }
+      }
+      document.addEventListener('visibilitychange', retry);
+      peer.on('disconnected', function () { if (live() && !linked() && ready) { say('Reconnecting\u2026'); setTimeout(retry, 1500); } });
+      peer.on('open', function () { ready = true; if (live() && !linked()) say('Waiting for the other phone\u2026'); });
       peer.on('connection', function (conn) {
-        if (net.conn) { try { conn.close(); } catch (e) { /* ignore */ } return; }
+        if (!live() || net.conn) { try { conn.close(); } catch (e) { /* ignore */ } return; }
         attach(conn, 'host');
       });
       peer.on('error', function (e) {
+        if (!live() || ready && !peer.destroyed) return; // once two phones are linked, this server isn't needed
         if (e && e.type === 'unavailable-id' && tries < 3) hostGame(tries + 1);
         else failOnline('Could not start a game. Check your internet and try again.');
       });
@@ -1208,18 +1246,18 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
 
   function joinGame(code) {
     netClose();
-    online.mode = 'join'; online.code = code; online.msg = 'Connecting…'; render();
+    var mine = online = { mode: 'join', code: code, typed: code, msg: 'Connecting\u2026' };
+    render();
     withPeer(function (err) {
+      if (online !== mine) return;
       if (err) { failOnline(LOAD_MSG); return; }
-      var peer = new window.Peer();
-      net.peer = peer;
-      peer.on('open', function () {
-        attach(peer.connect('beastgambit-' + code, { reliable: true }), 'join');
-        net.timer = setTimeout(function () { failOnline('Could not reach that game. Check the code, and that the other phone is still waiting.'); }, 15000);
-      });
+      var peer = net.peer = new window.Peer();
+      function live() { return net.peer === peer; }
+      net.timer = setTimeout(function () { if (live()) failOnline('Could not reach that game. Check the code, and that the other phone is still waiting.'); }, 15000);
+      peer.on('open', function () { if (live() && !net.conn) attach(peer.connect(ROOM + code, { reliable: true }), 'join'); });
       peer.on('error', function (e) {
-        if (e && e.type === 'peer-unavailable') failOnline('No game found with that code. Check it and try again.');
-        else failOnline('Could not connect. Check your internet and try again.');
+        if (!live() || linked()) return;
+        failOnline(e && e.type === 'peer-unavailable' ? 'No game found with that code. Check it and try again.' : 'Could not connect. Check your internet and try again.');
       });
     });
   }
@@ -1230,7 +1268,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     var back = '<button type="button" class="btn full" data-action="oleave">Back to main menu</button>';
     if (online.mode === 'menu') {
       return '<section class="hero"><h2>Play online</h2>' +
-        '<p>Test version. This only checks that two phones can connect. You cannot play a game over the connection yet.</p>' +
+        '<p>Each player uses their own phone. One makes a game and shares the code, and the other joins with it.</p>' +
         '<button type="button" class="btn primary full" data-action="ohost">Make a game</button>' +
         '<button type="button" class="btn full" data-action="ojoin">Join a game with a code</button></section>' + back;
     }
@@ -1252,12 +1290,10 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     }
     if (online.mode === 'connected') {
       return '<section class="hero"><div class="okline">Connected</div>' +
-        '<p>' + (online.role === 'host' ? 'The other phone has joined your game.' : 'You joined the game.') + ' The two phones can talk to each other.</p>' +
+        '<p>' + (online.role === 'host' ? 'The other phone has joined your game.' : 'You joined the game.') + '</p>' +
         (online.role === 'host'
           ? '<button type="button" class="btn primary full" data-action="ostart">Start game (coin flip)</button>'
-          : '<p><b>Waiting for the host to start the game.</b></p>') +
-        '<button type="button" class="btn full" data-action="oping">Send a test message</button>' +
-        '<p class="note" aria-live="polite">' + esc(online.ping || 'Tap to check how fast the connection is.') + '</p></section>' +
+          : '<p><b>Waiting for the other player to start the game.</b></p>') + '</section>' +
         '<button type="button" class="btn full" data-action="oleave">Disconnect and go back</button>';
     }
     return '<section class="hero"><h2>Not connected</h2><p class="errline">' + esc(online.msg) + '</p>' +
@@ -1265,13 +1301,19 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
 
   function onlineGameScreen() {
-    var banner = '<p class="note">Online test (V2.1). The coin flip made you Player ' + myRole + '. Player A arranges and moves first.</p>';
-    var leave = '<div class="tools"><button type="button" class="btn" data-action="oleave">Leave online game</button></div>';
-    if (game.phase === 'arrange' || game.phase === 'rearrange') {
-      if (game.arranger === myRole && !lockSent) return banner + arrangeScreen() + leave;
-      var msg = lockSent ? 'Your order is locked. Waiting for the host\u2026'
-        : 'Waiting for ' + label(game.arranger) + ' to put their cards in a secret order\u2026';
-      return banner + '<section class="hero"><h2>' + esc(msg) + '</h2><p>Nothing to do yet. Your own order stays on this phone until the cards are flipped.</p></section>' + leave;
+    var banner = '<p class="note">You are Player ' + myRole + (myRole === 'A' ? ', the round blue pieces.' : ', the square orange pieces.') +
+      (game.phase === 'arrange' ? ' The coin flip decided. Player A arranges and moves first.' : '') + '</p>';
+    var leave = '<div class="tools"><button type="button" class="btn" data-action="oleave">' +
+      (gone ? 'Back to main menu' : armed === 'oleave' ? 'Tap again to leave' : 'Leave online game') + '</button></div>';
+    if (lockSent) return banner + '<section class="hero"><h2>Your order is locked.</h2><p>Sending it\u2026</p></section>' + leave;
+    var myJob = game.arranger === myRole;
+    if (game.phase === 'arrange' && !myJob) {
+      return banner + '<section class="hero"><h2>Waiting for your opponent</h2><p>They are putting their cards in a secret order.' +
+        (game.orders[myRole] ? ' Yours is locked.' : ' You go next.') + '</p></section>' + leave;
+    }
+    // Before a re-arrange you see the board first, then tap the button on it.
+    if (myJob && (game.phase === 'arrange' || game.phase === 'rearrange' && arranging)) {
+      return banner + arrangeScreen() + (errorLine ? '<p class="errline">' + esc(errorLine) + '</p>' : '') + leave;
     }
     return banner + boardScreen() + leave;
   }
@@ -1343,6 +1385,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
 
   function render() {
     var html, key;
+    $('home').hidden = linked() && !gone && !!net.conn; // no accidental exit while connected
     if (view === 'rules') {
       hidePeek();
       $('screen').innerHTML = rulesScreen();
@@ -1352,7 +1395,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     }
     if (screen === 'start') { html = startScreen(); key = 'start'; }
     else if (screen === 'flip') { html = flipScreen(); key = 'flip' + (seat ? 'b' : 'a'); }
-    else if (onlineGame && screen === 'game') { html = onlineGameScreen(); key = 'og' + game.phase + game.arranger + (lockSent ? 'l' : '') + game.pos.A + game.pos.B; }
+    else if (onlineGame && screen === 'game') { html = onlineGameScreen(); key = 'og' + game.phase + game.arranger + (lockSent ? 'l' : '') + (arranging ? 'r' : ''); }
     else if (screen === 'online') { html = onlineScreen(); key = 'online' + online.mode; }
     else if (cover) { html = passScreen(); key = 'pass' + cover.role + game.phase + game.pos.A + game.pos.B; }
     else if (game.phase === 'arrange' || (game.phase === 'rearrange' && arranging)) { html = arrangeScreen(); key = 'arr' + game.arranger + game.phase + game.pos.A + game.pos.B; }
@@ -1363,6 +1406,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
 
   // ---------- actions ----------
+  function describeSkip(ev) { return ev.player + ' had no legal move with ' + R.CARDS[ev.card].name + ': turn skipped.'; }
   function describe(ev) {
     var t = ev.player + ' used ' + R.CARDS[ev.card].name + ': ' + ev.pieceId + ' ' + sq(ev.from.x, ev.from.y) + ' \u2192 ' + sq(ev.to.x, ev.to.y);
     if (ev.captured) t += ', captured ' + (ev.captured.king ? 'the king' : 'a piece') + ' (' + ev.captured.id + ')';
@@ -1383,8 +1427,7 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
 
   function onSquare(x, y) {
-    if (onlineGame) return;
-    if (game.phase !== 'play') return;
+    if (game.phase !== 'play' || onlineGame && (moveSent || game.turn !== myRole)) return;
     errorLine = '';
     var cardNow = R.faceUp(game, game.turn);
     var p = R.pieceAt(game, x, y);
@@ -1400,13 +1443,14 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
         errorLine = 'The ' + R.CARDS[cardNow].name + ' cannot reach ' + sq(x, y) + ' from there.';
       }
     } else if (p) {
-      errorLine = 'That is not your piece. It is ' + label(game.turn) + '\u2019s turn.';
+      errorLine = 'That is not your piece.' + (onlineGame ? '' : ' It is ' + label(game.turn) + '\u2019s turn.');
     }
     render();
   }
 
   function confirmMove() {
     if (!selected || !pending) return;
+    if (onlineGame) { playOnline({ type: 'move', pieceId: selected, to: pending }); return; }
     var res = R.applyAction(game, { type: 'move', player: game.turn, pieceId: selected, to: pending });
     if (!res.ok) { errorLine = res.error; render(); return; }
     game = res.state;
@@ -1438,10 +1482,11 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
   }
 
   function skipTurn() {
+    if (onlineGame) { playOnline({ type: 'skip' }); return; }
     var res = R.applyAction(game, { type: 'skip', player: game.turn });
     if (!res.ok) { errorLine = res.error; render(); return; }
     game = res.state;
-    lastLine = res.event.player + ' had no legal move with ' + R.CARDS[res.event.card].name + ': turn skipped.';
+    lastLine = describeSkip(res.event);
     selected = null;
     pending = null;
     errorLine = '';
@@ -1487,13 +1532,17 @@ h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 26px/1.
     var t = e.target.closest('[data-action]');
     if (!t || t.disabled) return;
     var a = t.getAttribute('data-action');
-    if (a === 'online') { online = { mode: 'menu', code: '', typed: '', msg: '', ping: '' }; screen = 'online'; render(); return; }
-    if (a === 'ostart') { if (isHostLobby()) startOnlineGame(); return; }
+    if (a === 'online') { online = { mode: 'menu', code: '', typed: '', msg: '' }; screen = 'online'; render(); return; }
+    if (a === 'ostart') { if (isHostLobby() || onlineGame && isHost && !gone && game.phase === 'over') startOnlineGame(); return; }
     if (a === 'ohost') { hostGame(0); return; }
     if (a === 'ojoin') { online.mode = 'join'; online.msg = ''; render(); return; }
-    if (a === 'oretry') { netClose(); online = { mode: 'menu', code: '', typed: '', msg: '', ping: '' }; render(); return; }
-    if (a === 'oleave') { netClose(); onlineGame = false; G = null; lockSent = false; screen = 'start'; render(); return; }
-    if (a === 'oping') { sendMsg({ t: 'ping', n: performance.now() }); online.ping = 'Waiting for a reply…'; render(); return; }
+    if (a === 'oretry') { netClose(); online = { mode: 'menu', code: '', typed: '', msg: '' }; render(); return; }
+    if (a === 'oleave') {
+      if (onlineGame && game.phase !== 'over' && armed !== 'oleave') { arm('oleave'); return; }
+      disarm(false); netClose(); online = { mode: 'menu', code: '', typed: '', msg: '' };
+      onlineGame = false; G = null; lockSent = false; moveSent = false; gone = false; newGame(); screen = 'start'; render(); return;
+    }
+    if (armed === 'oleave') disarm(false);
     if (a === 'ojoingo') {
       var typed = (online.typed || '').toUpperCase().replace(/\s/g, '');
       var okCode = typed.length === 5 && typed.split('').every(function (ch) { return ALPHA.indexOf(ch) !== -1; });
