@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1020">
+<title>Ring Fence</title>
+<meta name="claude:search" content="Ring Fence, a phone-friendly logic puzzle game. Place fences around numbered squares to make one closed loop. Choose a 5x5, 7x7 or 10x10 board and Easy, Medium or Hard. Dark blue board with gold fences, a fence and cross switch, hints, undo, clear all, a clock and a Rules tab. A loop puzzle played on a number grid.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../shared/kit.css">
+<style>
+.pick{border:0;padding:0;margin:0 0 16px}
+.pick legend{padding:0;font-weight:600;margin-bottom:6px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--panel);border-radius:12px;padding:4px}
+.seg button{min-height:48px;border-radius:9px;color:var(--soft);background:none;font-weight:600;border:2px solid transparent}
+.seg button[aria-pressed=true]{background:var(--tile2);color:var(--ink);border-color:var(--gold)}
+.modes{margin:0 0 8px}
+.modes button{display:flex;align-items:center;justify-content:center;gap:10px}
+.modes svg{width:26px;height:26px}
+#board{display:block;width:100%;background:var(--panel);border-radius:16px;margin-bottom:12px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#board.done{cursor:default}
+#board text{font:600 .5px Outfit,system-ui,sans-serif;fill:var(--ink);text-anchor:middle;dominant-baseline:central}
+#board text.met{fill:#7f89c4}
+#board text.over{fill:#ff7285}
+.guide{stroke:#36439a;stroke-width:.03}
+.post{fill:#a9b2e6}
+.fence{stroke:var(--gold);stroke-width:.13;stroke-linecap:round}
+.cross{stroke:#a9b2e6;stroke-width:.05;stroke-linecap:round}
+.inside{fill:#f5c54238}
+.ask{background:var(--panel);border:2px solid var(--gold);border-radius:16px;padding:14px;margin-bottom:12px}
+.ask p{margin:0 0 12px}
+.top{min-height:0;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+#clock{flex:none;font-size:20px;font-weight:600;line-height:1.2;color:var(--gold);font-variant-numeric:tabular-nums}
+.look{fill:#ff9d6b30}
+.next.fence,.next.cross{stroke:#ff9d6b}
+.next.drop{stroke:#ff7285}
+.ring{fill:none;stroke:#ff9d6b;stroke-width:.06}
+.pics{display:grid;gap:12px;margin:12px 0}
+.pics.two{grid-template-columns:1fr 1fr}
+.pics figure{margin:0;background:var(--panel);border-radius:16px;padding:12px}
+.pics svg{display:block;width:100%;max-width:190px;margin:0 auto 8px}
+.pics svg text{font:600 .5px Outfit,system-ui,sans-serif;fill:var(--ink);text-anchor:middle;dominant-baseline:central}
+.pics figcaption{font-size:15px;color:var(--soft)}
+.pics b{color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<a class="home" href="../">&larr; Games Night</a>
+<header><h1>Ring <span>Fence</span></h1><small>Test build V0.2</small></header>
+<nav class="tabs" aria-label="Views"><button data-tab="play">Play</button><button data-tab="rules">Rules</button></nav>
+<div id="play">
+<div class="status top"><div role="status" aria-live="polite"><b id="title"></b><p id="hint"></p></div><span id="clock" role="timer" aria-label="Time" hidden></span></div>
+<section id="menu">
+<fieldset class="pick"><legend>Board size</legend><div class="seg" id="sizes"></div></fieldset>
+<fieldset class="pick"><legend>Difficulty</legend><div class="seg" id="levels"></div></fieldset>
+<div class="act"><button class="btn gold wide" id="start">Start puzzle</button><button class="btn wide" id="resume">Carry on with my puzzle</button></div>
+</section>
+<section id="game" hidden>
+<svg id="board" role="img"></svg>
+<div class="ask" id="ask" role="alertdialog" aria-labelledby="question" hidden><p id="question"></p><div class="act"><button class="btn" id="no">Cancel</button><button class="btn gold" id="yes"></button></div></div>
+<div class="ask" id="tip" role="status" hidden><p id="why"></p><div class="act"><button class="btn" id="tipno">Close</button><button class="btn gold" id="tipyes">Do it for me</button></div></div>
+<div id="tools">
+<div class="seg modes" role="group" aria-label="What a tap places">
+<button data-mode="fence"><svg viewBox="0 0 1 1" aria-hidden="true"><path class="fence" d="M.12 .5H.88"/></svg>Fence</button>
+<button data-mode="cross"><svg viewBox="0 0 1 1" aria-hidden="true"><path class="cross" style="stroke-width:.1" d="M.25 .25L.75 .75M.75 .25L.25 .75"/></svg>Cross</button>
+</div>
+<div class="act"><button class="btn" id="undo">Undo</button><button class="btn" id="clear">Clear all</button><button class="btn green" id="help">Hint</button><button class="btn" id="leave">New puzzle</button></div>
+</div>
+<div class="act" id="after" hidden><button class="btn gold wide" id="another">Another puzzle</button><button class="btn wide" id="change">Change size or difficulty</button></div>
+</section>
+</div>
+<section class="rules" id="rules" hidden>
+<h2>Aim</h2>
+<p>Place fences along the sides of the squares to make one closed loop that fits every number.</p>
+<div class="pics"><figure id="pic-loop"><figcaption>A finished puzzle.</figcaption></figure></div>
+<h2>The numbers</h2>
+<ul><li>A number is how many of that square's four sides have a fence.</li><li>A blank square can have any number of fences.</li><li>A number turns grey when it has enough fences, and red when it has too many. Grey doesn't mean the fences are in the right places.</li></ul>
+<h2>The loop</h2>
+<ul><li>All the fences must join into one closed loop. A second loop isn't allowed.</li><li>The loop can't cross itself, touch itself at a corner, branch or have loose ends.</li><li>So every dot has either 0 or 2 fences touching it.</li><li>Every puzzle has exactly one answer.</li></ul>
+<h2>Two tricks to know</h2>
+<div class="pics two"><figure id="pic-dead"><figcaption><b>Dead end.</b> The 0 has no fences. A fence at the "?" would have no way out of the dot, so cross it.</figcaption></figure><figure id="pic-on"><figcaption><b>Carry on.</b> A fence can't stop at a dot. If only one way is open, it must go there.</figcaption></figure></div>
+<h2>Where to start</h2>
+<ul><li>Cross all four sides of every 0, then look for dead ends around it.</li><li>When a number has enough fences, cross its other sides.</li><li>When a dot has two fences, cross the other sides that touch it.</li><li>Don't close the loop until everything is included.</li></ul>
+<h2>Fences and crosses</h2>
+<ul><li>Use the switch under the board to choose what a tap places.</li><li>Tap a fence or cross again to remove it.</li><li>A cross is only your note that no fence goes there.</li></ul>
+<h2>Difficulty</h2>
+<ul><li><b>Easy:</b> plenty of numbers, and there is always a direct next step.</li><li><b>Medium:</b> far fewer numbers, but there is still always a direct next step.</li><li><b>Hard:</b> sometimes you must imagine a fence and see if it breaks a rule.</li></ul>
+<h2>Hints</h2>
+<p>A hint shows one next step and the reason for it. If you've made a mistake, it shows you that first.</p>
+</section>
+</main>
+<script src="puzzle.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
