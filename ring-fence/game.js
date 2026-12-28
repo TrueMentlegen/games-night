@@ -5,14 +5,17 @@
   const $ = id => document.getElementById(id);
 
   let size = 5, level = 1, mode = 'fence';
-  let screen = 'menu';     // menu, making, game
+  let screen = 'menu';     // menu, making, game. Online also: host (showing a code), join (typing a code), joining, lobby, wait, count, lost
+  let race = null;         // online only, see "Online race" below
   let g = null;            // { n, level, clues, answer, marks, past, done, time, hints }. time is in seconds. marks has one entry per side: 0, FENCE or CROSS
   let tab = 'play';
   let tip = null;          // the hint on show: { sides, value, why, square or dot }
   let asking = null;       // what to do if the player taps yes
 
   // ----- Remember the puzzle if the page reloads -----
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ size, level, g })); } catch {} };
+  // A race puzzle is never saved. The solo puzzle waits in `solo` until the player comes back.
+  let solo = null;
+  const save = () => { if (!race) try { localStorage.setItem(KEY, JSON.stringify({ size, level, g })); } catch {} };
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
     if (d && SIZES.includes(d.size) && [1, 2, 3].includes(d.level)) {
@@ -53,7 +56,7 @@
     g.past.push(g.marks.join(''));
     if (g.past.length > 500) g.past.shift();
     g.marks = marks;
-    if (RF.solved(g.n, g.clues, marks.map(m => m === FENCE))) g.done = true;
+    if (RF.solved(g.n, g.clues, marks.map(m => m === FENCE))) { g.done = true; if (race) finished(); }
     save();
   }
   // The side nearest to a point, measured in squares from the top left corner of the grid.
@@ -67,7 +70,7 @@
     return dh <= dv ? H(hr, hc) : V(vr, vc);
   }
   $('board').onclick = e => {
-    if (!g || g.done || asking) return;
+    if (screen !== 'game' || !g || g.done || asking || locked()) return;
     const box = $('board').getBoundingClientRect(), k = (g.n + 2 * PAD) / box.width;
     const i = nearest((e.clientX - box.left) * k - PAD, (e.clientY - box.top) * k - PAD);
     if (i < 0) return;
@@ -80,11 +83,135 @@
   // ----- Clock: runs only while an unfinished puzzle is on screen -----
   const clock = t => `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`;
   setInterval(() => {
+    if (race) return raceTick();
     if (screen !== 'game' || tab !== 'play' || g.done || document.hidden) return;
     g.time++;
     $('clock').textContent = clock(g.time);
     if (g.time % 5 === 0) save();
   }, 1000);
+
+  // ----- Online race -----
+  // Both phones get the same puzzle. The phone that made the room is the referee: it makes the puzzle and decides who was first.
+  // race: { me (0 = made the room, 1 = joined), id, start, over: { win, time }, going, shown, gone, code, msg, count }
+  // going = kept playing after losing. shown = looked at the solution. gone = the other player left after the result.
+  const newRace = me => ({ me, id: 0, start: 0, over: null, going: false, shown: false, gone: false, code: '', msg: '', count: 0 });
+  const locked = () => !!race && !!race.over && !race.going;
+  const ONLINE = ['host', 'join', 'joining', 'lobby', 'wait', 'count', 'lost'];
+  let ticking = null;
+
+  const net = RFNet({
+    code(code, msg) { if (race) { race.code = code; race.msg = msg; draw(); } },
+    joined(me) { race = newRace(me); screen = 'lobby'; if (me === 0 && worker) prepare(size, level); draw(); },
+    lost(why) {
+      if (!race) return;
+      clearTimeout(ticking);
+      if (screen === 'game' && race.over) { race.gone = true; draw(); return; }   // keep the result on screen
+      race = newRace(null); race.msg = why; screen = 'lost'; asking = null; draw();
+    },
+    message(m) {
+      if (race.me === 0) {
+        if (m.t === 'ready' && m.id === race.id && screen === 'wait') { net.send({ t: 'go', id: race.id }); countdown(); }
+        // The other phone says it has solved it. Check that, and it wins if nobody has yet.
+        else if (m.t === 'done' && m.id === race.id && screen === 'game' && !race.over && Number.isInteger(m.time) && m.time >= 0
+          && Array.isArray(m.marks) && RF.solved(g.n, g.clues, m.marks.map(x => x === FENCE))) result(1, m.time);
+        return;
+      }
+      if (m.t === 'making') { screen = 'wait'; asking = null; race.over = null; clearTimeout(ticking); draw(); }
+      else if (m.t === 'race' && goodPuzzle(m)) { setUp(m.id, m); screen = 'wait'; draw(); net.send({ t: 'ready', id: m.id }); }
+      else if (m.t === 'go' && m.id === race.id && screen === 'wait') countdown();
+      else if (m.t === 'over' && m.id === race.id && (m.win === 0 || m.win === 1) && Number.isInteger(m.time) && m.time >= 0) { race.over = { win: m.win, time: m.time }; asking = null; draw(); }
+      else if (m.t === 'lobby') { clearTimeout(ticking); screen = 'lobby'; asking = null; draw(); }
+    }
+  });
+  const goodPuzzle = m => Number.isInteger(m.id) && SIZES.includes(m.n) && [1, 2, 3].includes(m.level)
+    && Array.isArray(m.clues) && m.clues.length === m.n * m.n && m.clues.every(k => Number.isInteger(k) && k >= -1 && k <= 3)
+    && Array.isArray(m.answer) && m.answer.length === RF.board(m.n).sides && m.answer.every(x => x === 0 || x === 1);
+
+  function setUp(id, p) {
+    race.id = id; race.over = null; race.going = race.shown = false; asking = tip = null; mode = 'fence';
+    g = { n: p.n, level: p.level, clues: p.clues, answer: p.answer, marks: Array(RF.board(p.n).sides).fill(0), past: [], done: false, time: 0, hints: 0 };
+  }
+  async function startRace() {
+    if (screen === 'wait') return;
+    const mine = race, key = size + '-' + level;
+    net.send({ t: 'making' });
+    screen = 'wait'; asking = null; race.over = null; draw();
+    const p = await prepare(size, level);
+    delete ready[key];
+    if (race !== mine || screen !== 'wait') return;   // someone left while the puzzle was being made
+    setUp(race.id + 1, p);
+    net.send({ t: 'race', id: race.id, n: p.n, level: p.level, clues: p.clues, answer: p.answer });
+    if (worker) prepare(size, level);
+  }
+  function countdown() {
+    const mine = race, id = race.id;
+    screen = 'count'; race.count = 3; draw();
+    const next = () => {
+      if (race !== mine || race.id !== id || screen !== 'count') return;
+      if (--race.count > 0) ticking = setTimeout(next, 1000);
+      else { race.start = Date.now(); screen = 'game'; tab = 'play'; }
+      draw();
+    };
+    ticking = setTimeout(next, 1000);
+  }
+  // The race clock is real time, so it carries on during the Rules tab or if the phone is put down.
+  const raceTime = () => Math.max(0, Math.floor((Date.now() - race.start) / 1000));
+  function raceTick() {
+    if (screen !== 'game' || g.done || locked()) return;
+    g.time = raceTime();
+    $('clock').textContent = clock(g.time);
+  }
+  function finished() {
+    g.time = raceTime();
+    if (race.over) return;
+    if (race.me === 0) result(0, g.time);
+    else net.send({ t: 'done', id: race.id, time: g.time, marks: g.marks });
+  }
+  function result(win, time) {
+    race.over = { win, time }; asking = null;
+    net.send({ t: 'over', id: race.id, win, time });
+    draw();
+  }
+  function goOnline(to) { if (!race) solo = g; race = newRace(null); screen = to; asking = tip = null; }
+  function leaveRace() {
+    clearTimeout(ticking); net.close();
+    race = null; g = solo; solo = null; asking = tip = null; screen = 'menu';
+  }
+  function tryJoin() {
+    const code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    race.code = code;
+    if (code.length !== 5) { race.msg = 'The code has 5 characters.'; draw(); return; }
+    screen = 'joining'; draw(); net.join(code);
+  }
+
+  function drawOnline(say) {
+    const host = race.me === 0, name = `${size}x${size} ${LEVELS[level - 1]}`;
+    const [title, hint, html] = {
+      host: ['Your race code', race.msg, `<p class="code">${race.code}</p><p>On the other phone, open Ring Fence and tap Join a race with a code.</p>`],
+      join: ['Join a race', race.msg || '5 letters and numbers.', `<label for="code">Type the code from the other phone</label><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${race.code}"><button class="btn gold" id="go">Join</button>`],
+      joining: ['Joining', 'Connecting…', `<p class="code">${race.code}</p>`],
+      lobby: ['Connected', host ? 'The other phone has joined. Pick a puzzle and start.' : 'Waiting for the other player to pick a puzzle and start.', ''],
+      wait: ['Getting ready', 'Making the puzzle. Bigger boards can take a few seconds.', ''],
+      count: ['Get ready', 'Same puzzle on both phones. First to solve it wins.', `<p class="count" aria-live="assertive">${race.count}</p>`],
+      lost: ['Not connected', race.msg, '']
+    }[screen];
+    say(title, hint);
+    $('lobby').innerHTML = html;
+    $('lobby').hidden = !html;
+    if (screen === 'join') { $('go').onclick = tryJoin; $('code').onkeydown = e => { if (e.key === 'Enter') tryJoin(); }; }
+    $('begin').hidden = !(screen === 'lobby' && host);
+    $('begin').textContent = `Start ${name} race`;
+    $('back').textContent = race.me === null ? 'Back' : 'Leave';
+  }
+  // Title and hint for a race that is being played or has finished.
+  function raceWords(name, tapHint) {
+    const o = race.over, wait = race.gone ? ' The other player has left.' : race.me === 1 ? ' The other player can start a new race.' : '';
+    if (!o) return g.done ? ['Solved!', 'Checking who was first…'] : [`Race: ${name}`, tapHint];
+    if (o.win === race.me) return ['You win!', `${name} in ${clock(o.time)}.${wait}`];
+    if (race.shown) return ['The solution', `The other player solved it in ${clock(o.time)}.${wait}`];
+    if (race.going) return g.done ? ['Solved!', `You finished in ${clock(g.time)}. The other player won in ${clock(o.time)}.${wait}`] : [name, 'The race is over, so take your time.' + wait];
+    return ['You lose', `The other player solved it ${g.done ? 'just before you, ' : ''}in ${clock(o.time)}.${wait}`];
+  }
 
   // ----- Drawing -----
   const PAD = .4;
@@ -128,23 +255,41 @@
     $('play').hidden = tab !== 'play';
     $('rules').hidden = tab !== 'rules';
     $('clock').hidden = screen !== 'game';
-    $('menu').hidden = screen !== 'menu';
+    const online = ONLINE.includes(screen), over = !!race?.over;
+    $('online').hidden = !online;
+    $('menu').hidden = !(screen === 'menu' || screen === 'lobby' && race.me === 0);
+    $('solo').hidden = screen !== 'menu';
+    if ($('home')) $('home').hidden = !!race && race.me !== null && !race.gone;   // no accidental exit while connected
     $('game').hidden = screen !== 'game';
     $('sizes').innerHTML = SIZES.map(n => `<button data-size="${n}" aria-pressed="${n === size}">${n}x${n}</button>`).join('');
     $('levels').innerHTML = LEVELS.map((l, i) => `<button data-level="${i + 1}" aria-pressed="${i + 1 === level}">${l}</button>`).join('');
     $('resume').hidden = !g || g.done;
     if (screen === 'menu') say('Pick a puzzle', 'Build one closed loop of fences that fits every number.');
     if (screen === 'making') say('Making your puzzle', 'Bigger boards can take a few seconds.');
+    if (online) return drawOnline(say);
     if (screen !== 'game') return;
     drawBoard();
     $('clock').textContent = clock(g.time);
     const name = `${g.n}x${g.n} ${LEVELS[g.level - 1]}`;
-    if (g.done) say('Solved!', `${name} in ${clock(g.time)}${g.hints ? `, with ${g.hints} hint${g.hints > 1 ? 's' : ''}` : ', with no hints'}.`);
-    else say(name, mode === 'fence' ? 'Tap a side to add a fence. Tap a fence to remove it.' : 'Tap a side to add a cross. Tap a cross to remove it.');
-    $('tools').hidden = g.done || !!asking || !!tip;
+    const tapHint = mode === 'fence' ? 'Tap a side to add a fence. Tap a fence to remove it.' : 'Tap a side to add a cross. Tap a cross to remove it.';
+    if (race) say(...raceWords(name, tapHint));
+    else if (g.done) say('Solved!', `${name} in ${clock(g.time)}${g.hints ? `, with ${g.hints} hint${g.hints > 1 ? 's' : ''}` : ', with no hints'}.`);
+    else say(name, tapHint);
+    $('tools').hidden = g.done || !!asking || !!tip || locked();
+    $('help').hidden = !!race;   // no hints in a race
+    $('leave').classList.toggle('wide', !!race);
+    $('leave').textContent = race ? race.gone ? 'Back to menu' : 'Leave race' : 'New puzzle';
     $('tip').hidden = !tip;
     if (tip) $('why').textContent = tip.why;
-    $('after').hidden = !g.done;
+    $('after').hidden = !g.done || !!race;
+    $('raceend').hidden = !race || !!asking || !over && !g.done;
+    if (race) {
+      const lostIt = over && race.over.win !== race.me && !race.going && !race.shown && !g.done, runs = over && race.me === 0 && !race.gone;
+      $('keep').hidden = $('show').hidden = !lostIt;
+      $('rematch').hidden = $('repick').hidden = !runs;
+      $('quit').hidden = race.going && !g.done;   // the tools above already have a Leave button
+      $('quit').textContent = race.gone ? 'Back to menu' : 'Leave race';
+    }
     $('ask').hidden = !asking;
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
     $('undo').disabled = !g.past.length;
@@ -187,7 +332,16 @@
   on('undo', () => { if (g.past.length) { g.marks = [...g.past.pop()].map(Number); save(); } });
   $('clear').onclick = () => ask('Are you sure? This removes every fence and cross. The puzzle stays the same.', 'Clear all', () => change(g.marks.map(() => 0)));
   addEventListener('pagehide', save);
-  on('leave', toMenu);
+  const quit = () => race.gone ? leaveRace() : ask('Leave the race? This disconnects both phones.', 'Leave', leaveRace);
+  $('leave').onclick = () => { if (race) quit(); else toMenu(); draw(); };
+  on('quit', quit);
+  on('makerace', () => { goOnline('host'); net.host(); });
+  on('joinrace', () => goOnline('join'));
+  on('back', leaveRace);
+  $('begin').onclick = $('rematch').onclick = startRace;
+  on('repick', () => { net.send({ t: 'lobby' }); screen = 'lobby'; });
+  on('keep', () => { race.going = true; });
+  on('show', () => { race.shown = true; g.marks = g.answer.map(x => x ? FENCE : 0); g.done = true; });
   on('change', toMenu);
   $('another').onclick = () => { size = g.n; level = g.level; start(); };
   on('no', () => { asking = null; });

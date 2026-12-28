@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b1020">
 <title>Ring Fence</title>
-<meta name="claude:search" content="Ring Fence, a phone-friendly logic puzzle game. Place fences around numbered squares to make one closed loop. Choose a 5x5, 7x7 or 10x10 board and Easy, Medium or Hard. Dark blue board with gold fences, a fence and cross switch, hints, undo, clear all, a clock and a Rules tab. A loop puzzle played on a number grid.">
+<meta name="claude:search" content="Ring Fence, a phone-friendly logic puzzle game. Place fences around numbered squares to make one closed loop. Play solo or race a friend on two phones with a code. Choose a 5x5, 7x7 or 10x10 board and Easy, Medium or Hard. Dark blue board with gold fences, a fence and cross switch, hints, undo, clear all, a clock and a Rules tab. A loop puzzle played on a number grid.">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../shared/kit.css">
 <style>
@@ -27,6 +27,8 @@
 .fence{stroke:var(--gold);stroke-width:.13;stroke-linecap:round}
 .cross{stroke:#a9b2e6;stroke-width:.05;stroke-linecap:round}
 .inside{fill:#f5c54238}
+#tools{margin-bottom:8px}
+.count{font-size:96px!important;font-weight:800;line-height:1;color:var(--gold);text-align:center;margin:12px 0!important}
 .ask{background:var(--panel);border:2px solid var(--gold);border-radius:16px;padding:14px;margin-bottom:12px}
 .ask p{margin:0 0 12px}
 .top{min-height:0;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
@@ -46,15 +48,19 @@
 </head>
 <body>
 <main>
-<a class="home" href="../">&larr; Games Night</a>
-<header><h1>Ring <span>Fence</span></h1><small>Test build V0.2</small></header>
+<a class="home" id="home" href="../">&larr; Games Night</a>
+<header><h1>Ring <span>Fence</span></h1><small>Test build V0.3</small></header>
 <nav class="tabs" aria-label="Views"><button data-tab="play">Play</button><button data-tab="rules">Rules</button></nav>
 <div id="play">
 <div class="status top"><div role="status" aria-live="polite"><b id="title"></b><p id="hint"></p></div><span id="clock" role="timer" aria-label="Time" hidden></span></div>
 <section id="menu">
 <fieldset class="pick"><legend>Board size</legend><div class="seg" id="sizes"></div></fieldset>
 <fieldset class="pick"><legend>Difficulty</legend><div class="seg" id="levels"></div></fieldset>
-<div class="act"><button class="btn gold wide" id="start">Start puzzle</button><button class="btn wide" id="resume">Carry on with my puzzle</button></div>
+<div class="act" id="solo"><button class="btn gold wide" id="start">Start puzzle</button><button class="btn wide" id="resume">Carry on with my puzzle</button><button class="btn wide" id="makerace">Make an online race</button><button class="btn wide" id="joinrace">Join a race with a code</button></div>
+</section>
+<section id="online" hidden>
+<div class="lobby" id="lobby"></div>
+<div class="act"><button class="btn gold wide" id="begin">Start race</button><button class="btn wide" id="back">Back</button></div>
 </section>
 <section id="game" hidden>
 <svg id="board" role="img"></svg>
@@ -67,6 +73,7 @@
 </div>
 <div class="act"><button class="btn" id="undo">Undo</button><button class="btn" id="clear">Clear all</button><button class="btn green" id="help">Hint</button><button class="btn" id="leave">New puzzle</button></div>
 </div>
+<div class="act" id="raceend" hidden><button class="btn gold wide" id="rematch">Play again</button><button class="btn green" id="keep">Keep going</button><button class="btn" id="show">Show the solution</button><button class="btn wide" id="repick">Change size or difficulty</button><button class="btn wide" id="quit">Leave race</button></div>
 <div class="act" id="after" hidden><button class="btn gold wide" id="another">Another puzzle</button><button class="btn wide" id="change">Change size or difficulty</button></div>
 </section>
 </div>
@@ -86,11 +93,14 @@
 <ul><li>Use the switch under the board to choose what a tap places.</li><li>Tap a fence or cross again to remove it.</li><li>A cross is only your note that no fence goes there.</li></ul>
 <h2>Difficulty</h2>
 <ul><li><b>Easy:</b> plenty of numbers, and there is always a direct next step.</li><li><b>Medium:</b> far fewer numbers, but there is still always a direct next step.</li><li><b>Hard:</b> sometimes you must imagine a fence and see if it breaks a rule.</li></ul>
+<h2>Racing a friend</h2>
+<ul><li>Two phones join with a code. Both get the same puzzle after a 3, 2, 1 countdown.</li><li>The first to solve it wins. You can't see each other's boards.</li><li>There are no hints in a race, and the clock doesn't pause.</li><li>If you lose, you can keep going for fun or see the solution.</li></ul>
 <h2>Hints</h2>
-<p>A hint shows one next step and the reason for it. If you've made a mistake, it shows you that first.</p>
+<p>In a solo puzzle, a hint shows one next step and the reason for it. If you've made a mistake, it shows you that first.</p>
 </section>
 </main>
 <script src="puzzle.js"></script>
+<script src="online.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
