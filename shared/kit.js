@@ -8,7 +8,7 @@ const GN = {
 };
 
 GN.start = function (id, root, opts = {}) {
-  const G = GN.games[id], NAMES = ['Blue', 'Orange'], VERSION = '0.1';
+  const G = GN.games[id], NAMES = ['Blue', 'Orange'], VERSION = G.version || '0.1';
   const PROTO = `${id}-${VERSION}`, ROOM = `gamesnight-${id}-`, ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   root.innerHTML = `
     <a class="home" href="../">&larr; Games Night</a>
@@ -37,7 +37,7 @@ GN.start = function (id, root, opts = {}) {
 
   function newGame() {
     const first = Math.random() < .5 ? 0 : 1;
-    s = G.init(first, Math.random);
+    s = G.init(first, Math.random, me !== null);   // the last one says if it's an online game
     if (s.note === undefined) s.note = `${NAMES[first]} won the coin flip. `;
     past = []; ui = {}; sure = false; screen = 'game';
     cover = !!G.secret && me === null;   // hide Blue's ships from whoever is holding the phone
