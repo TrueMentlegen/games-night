@@ -48,12 +48,28 @@
   </style>`;
 
   GN.add({
-    id: 'seven-shades', version: '0.2', title: ['Seven ', 'Shades'], secret: true, problem,
+    id: 'seven-shades', version: '0.3', title: ['Seven ', 'Shades'], secret: true, problem,
     blurb: 'Hide seven numbers in seven cups, then outguess the other player, one cup at a time.',
     lobby: 'You both fill your cups at the same time. A coin flip decides who leads.',
     // turn = the round's leader. pick = the cup the leader has chosen this round.
     init: (first, rng, online) => ({ phase: 'fill', online: !!online, turn: first, cups: [null, null], used: [[], []], pick: null, score: [0, 0], log: [], note: `${NAMES[first]} won the coin flip and will lead round 1. ` }),
     may: (s, who) => s.phase === 'fill' ? !s.cups[who] : s.phase === 'show' ? who === s.last : who === (s.pick === null ? s.turn : 1 - s.turn),
+    match: '3 minutes to fill your cups, then 45 seconds for each pick.',
+    // Names the current step, so the clock restarts when it changes and late taps can be ignored.
+    step: s => s.over ? null : [s.match.n, s.phase, s.log.length, s.pick === null ? 0 : 1].join('-'),
+    limit: s => s.phase === 'fill' ? 180 : 45,
+    timeout(s, rng) {
+      if (s.phase === 'fill') {
+        const w = s.cups.findIndex(Boolean);
+        s.over = w < 0 ? { win: 2, title: 'Time ran out', why: "Neither player locked in their cups, so this game doesn't count. It gets replayed." }
+          : { win: w, why: `${NAMES[1 - w]} ran out of time to fill their cups.` };
+        return;
+      }
+      const who = s.pick === null ? s.turn : 1 - s.turn, free = unused(s, who);
+      this.act(s, { k: 'pick', i: free[Math.floor(rng() * free.length)] }, who);
+      const why = `${NAMES[who]} ran out of time, so the app picked for them. `;
+      if (s.over) s.over.why = why + s.over.why; else s.note = why + s.note;
+    },
     // Keep half-filled cups when the other phone locks in first.
     keepUi: (s, who) => s.phase === 'fill' && !s.cups[who],
     // What one player's phone may know: not the other's numbers, nor which cup of a pair they used.
@@ -124,11 +140,11 @@
       const c = draft(ui).cups;
       return [{ id: 'fill', label: 'Lock in my numbers', cls: 'gold wide', off: !!problem(c) }, { id: 'empty', label: 'Empty this cup', off: c[draft(ui).sel] === null }, { id: 'clear', label: 'Clear all', off: c.every(n => n === null) }];
     },
-    counts: s => s.phase === 'fill' ? null : [['Points', s.score]],
+    counts: s => !s.log.length && (s.over || s.phase === 'fill') ? null : [['Points', s.score]],
     board(s, ui, { who, mine }) {
       if (s.over) {
         const r = s.log[s.log.length - 1];
-        return css + duel(r.sh, r.n) + [0, 1].map(o => `<h2 class="t">${NAMES[o]}'s cups</h2>` + row(s.cups[o], (n, i) => `<div class="c${s.used[o].includes(i) ? '' : ' gone'}">${cup(SHADE[i])}${cube(n)}</div>`)).join('') + (s.log.length < 7 ? '<p class="note" style="margin:0">Faded cups were never picked.</p>' : '') + rounds(s);
+        return css + (r ? duel(r.sh, r.n) : '') + [0, 1].filter(o => s.cups[o]).map(o => `<h2 class="t">${NAMES[o]}'s cups</h2>` + row(s.cups[o], (n, i) => `<div class="c${!r || s.used[o].includes(i) ? '' : ' gone'}">${cup(SHADE[i])}${cube(n)}</div>`)).join('') + (r && s.log.length < 7 ? '<p class="note" style="margin:0">Faded cups were never picked.</p>' : '') + rounds(s);
       }
       if (s.phase === 'show') { const r = s.log[s.log.length - 1]; return css + duel(r.sh, r.n) + rounds(s); }
       const still = (n, i) => `<div class="c${s.used[who].includes(i) ? ' gone' : ''}">${cup(SHADE[i])}${cube(n)}</div>`;
@@ -154,6 +170,8 @@
     rules: `<h2>Aim</h2><p>Score more points than the other player over seven rounds.</p>
     <h2>Filling your cups</h2><ul><li>You have seven cups: black, dark grey, light grey, white, light grey, dark grey, black.</li><li>You have two of each number from 0 to 9. Put one number in every cup.</li><li>Numbers go from lowest to highest, left to right. You can use the same number twice, side by side.</li><li>The total must be 30 or less.</li></ul>
     <h2>Playing a round</h2><ul><li>A coin flip decides who leads round 1.</li><li>The leader picks one of their cups. The other player sees only its shade, not which cup of that shade it is.</li><li>The other player then picks any of their own unused cups.</li><li>Both numbers are shown. The higher one scores a point, and that player leads next.</li><li>If the numbers match, nobody scores and the same player leads again.</li></ul>
-    <h2>Winning</h2><p>The game ends after seven rounds, or once a player can't be caught. If the points are level, the game is replayed with new numbers and a new coin flip.</p>`
+    <h2>Winning</h2><p>The game ends after seven rounds, or once a player can't be caught. If the points are level, the game is replayed with new numbers and a new coin flip.</p>
+    <h2>Matches</h2><p>Play best of 1, 3 or 5 games. Every game starts with new numbers and a new coin flip. Games that end level don't count.</p>
+    <h2>Timer</h2><ul><li>You can turn the timer on for online games. One-phone games have no timer.</li><li>You get 3 minutes to fill your cups. If you run out, you lose that game. If you both run out, it's replayed.</li><li>You get 45 seconds to pick a cup. If you run out, the app picks one of your unused cups at random.</li></ul>`
   });
 }

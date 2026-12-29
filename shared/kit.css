@@ -17,6 +17,14 @@ header small{color:var(--soft);font-size:14px;white-space:nowrap}
 .status{margin:12px 0;background:var(--panel);border-radius:16px;padding:12px 14px;min-height:98px}
 .status b{display:flex;align-items:center;gap:9px;font-size:20px;line-height:1.2}
 .status p{margin:5px 0 0;color:var(--soft)}
+.matchbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:12px 0 0;padding:0 4px;color:var(--soft);font-size:15px}
+.matchbar b{color:var(--ink)}
+.clock{color:var(--ink);font-size:24px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
+.clock.low{color:#ff8a9b}
+.lobby .lab{margin:0 0 6px;font-weight:600}
+.seg{display:flex;gap:6px;margin:0 0 14px}
+.seg button{flex:1;min-height:46px;border-radius:10px;background:var(--tile);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0b1020}
 .pc{display:grid;place-items:center;background:var(--a);border-radius:50%;color:#0b1020}
 .pc.o1{background:var(--b);border-radius:24%}
 .pc svg{width:70%;height:70%;display:block}

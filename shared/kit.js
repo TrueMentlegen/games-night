@@ -16,6 +16,7 @@ GN.start = function (id, root, opts = {}) {
     <nav class="tabs" aria-label="Views"><button data-tab="play">Play</button><button data-tab="rules">Rules</button></nav>
     <section class="rules" hidden>${G.rules}</section>
     <div class="play">
+      <div class="matchbar" hidden></div>
       <div class="status" role="status" aria-live="polite"><b></b><p></p></div>
       <section class="lobby" hidden></section>
       <div class="board"></div><div class="counts"></div><div class="act"></div>
@@ -28,6 +29,11 @@ GN.start = function (id, root, opts = {}) {
   let code = '', msg = '';
   let busy = false;           // joiner: waiting for the host to answer the last tap
   let gone = false;           // the other player left after the game finished
+  // Only for games with G.match: best of 1, 3 or 5, and an online timer. The host's phone keeps the time.
+  const conf = { len: 1, timer: false };
+  let due = null, step = null;                 // when the current step runs out, and which step that is
+  const need = m => (m.len + 1) / 2, done = m => Math.max(...m.wins) >= need(m);
+  const midMatch = () => !!s?.match && !done(s.match) && !gone;
   const net = { peer: null, conn: null, timer: null };
   const copy = x => JSON.parse(JSON.stringify(x));
 
@@ -36,12 +42,36 @@ GN.start = function (id, root, opts = {}) {
   const viewer = () => me !== null ? me : s.over ? (s.over.win === 1 ? 1 : 0) : may(s, 0) ? 0 : 1;
 
   function newGame() {
-    const first = Math.random() < .5 ? 0 : 1;
+    const first = Math.random() < .5 ? 0 : 1, old = s?.match && !done(s.match) ? s.match : null;
     s = G.init(first, Math.random, me !== null);   // the last one says if it's an online game
     if (s.note === undefined) s.note = `${NAMES[first]} won the coin flip. `;
+    if (G.match) { s.match = old ? { ...old, n: old.n + 1 } : { len: conf.len, timer: conf.timer && me !== null, wins: [0, 0], n: 1 }; step = null; arm(); }
     past = []; ui = {}; sure = false; screen = 'game';
     cover = !!G.secret && me === null;   // hide Blue's ships from whoever is holding the phone
   }
+
+  function settle() {
+    if (s.match && s.over && s.over.win < 2) s.match.wins[s.over.win]++;
+    arm();
+  }
+  function arm() {
+    const now = s?.match?.timer && !s.over ? G.step(s) : null;
+    if (now !== step) { step = now; due = now ? Date.now() + G.limit(s) * 1000 : null; }
+  }
+  function tick() {
+    const el = $('.clock');
+    if (due === null || screen !== 'game') return;
+    const left = Math.max(0, Math.ceil((due - Date.now()) / 1000));
+    if (el) { el.textContent = `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`; el.classList.toggle('low', left <= 10); }
+    // One spare second, so a tap made just in time on the other phone still counts.
+    if (me === 0 && !s.over && Date.now() > due + 1000) {
+      const next = copy(s);
+      next.note = '';
+      G.timeout(next, Math.random);
+      s = next; settle(); keepUi(); sendState(); draw();
+    }
+  }
+  if (G.match) setInterval(tick, 250);
 
   // Every action goes through here. The host's phone is the referee and checks each one.
   function apply(a, who) {
@@ -51,10 +81,11 @@ GN.start = function (id, root, opts = {}) {
     if (!G.act(next, a, who, Math.random)) return false;
     if (me === null && G.undo) past.push(s);
     s = next;
+    settle();
     return true;
   }
   function act(a) {
-    if (me === 1) { if (!busy) { busy = true; send({ t: 'act', a }); } return; }
+    if (me === 1) { if (!busy) { busy = true; send({ t: 'act', a, step: G.match ? G.step(s) : null }); } return; }
     const who = viewer();
     if (!apply(a, who)) return;
     ui = {};
@@ -64,7 +95,7 @@ GN.start = function (id, root, opts = {}) {
 
   // ----- Network (PeerJS, same as our other games) -----
   const send = m => { try { if (net.conn?.open) net.conn.send(m); } catch {} };
-  const sendState = () => send({ t: 'state', s: G.hide ? G.hide(copy(s), 1) : copy(s) });
+  const sendState = () => send({ t: 'state', s: G.hide ? G.hide(copy(s), 1) : copy(s), left: due === null ? null : due - Date.now() });
   // Messages from the other phone may only hold plain values, so nothing in them can act as page code.
   const plain = (x, depth = 0) => x === null || typeof x === 'boolean' || typeof x === 'number'
     || typeof x === 'string' && x.length < 400 && !/[<>&"`]/.test(x)
@@ -76,7 +107,7 @@ GN.start = function (id, root, opts = {}) {
     try { conn?.close(); } catch {}
     try { peer?.destroy(); } catch {}
   }
-  function reset(to, why = '') { closeNet(); me = null; s = null; past = []; ui = {}; sure = cover = busy = gone = false; screen = to; msg = why; draw(); }
+  function reset(to, why = '') { closeNet(); me = null; s = null; due = step = null; past = []; ui = {}; sure = cover = busy = gone = false; screen = to; msg = why; draw(); }
   const lost = why => reset('lost', why);
 
   const OLD = 'The two phones have different versions of the game. Reload the page on both and try again.';
@@ -94,12 +125,13 @@ GN.start = function (id, root, opts = {}) {
         if (m.t === 'hello' && screen === 'host') {
           if (m.v !== PROTO) { send({ t: 'bad' }); setTimeout(() => net.conn === conn && lost(OLD), 300); return; }
           send({ t: 'welcome' }); joined();
-        } else if (m.t === 'act' && screen === 'game' && plain(m.a)) { if (apply(m.a, 1)) { keepUi(); draw(); } sendState(); }
+        } else if (m.t === 'act' && screen === 'game' && plain(m.a)) { if ((!G.match || m.step === G.step(s)) && apply(m.a, 1)) { keepUi(); draw(); } sendState(); }
       } else if (m.t === 'welcome' && screen === 'joining') joined();
       else if (m.t === 'bad') lost(OLD);
+      else if (m.t === 'lobby' && me === 1 && G.match) { s = null; due = null; ui = {}; sure = busy = false; screen = 'lobby'; draw(); }
       else if (m.t === 'state' && me === 1 && m.s && typeof m.s === 'object' && plain(m.s)) {
         const old = s, oldUi = ui, oldScreen = screen, fresh = !s || s.over && !m.s.over;
-        s = m.s; screen = 'game'; busy = false;
+        s = m.s; screen = 'game'; busy = false; due = Number.isFinite(m.left) ? Date.now() + m.left : null;
         if (fresh) ui = {}; else keepUi();
         try { draw(); } catch { s = old; ui = oldUi; screen = oldScreen; draw(); }
       }
@@ -170,11 +202,16 @@ GN.start = function (id, root, opts = {}) {
     root.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
     $('.rules').hidden = tab !== 'rules';
     $('.play').hidden = tab !== 'play';
-    $('.home').hidden = me !== null && !gone || screen === 'game' && !s.over;   // no accidental exit mid-game
+    $('.home').hidden = me !== null && !gone || screen === 'game' && (!s.over || midMatch());   // no accidental exit mid-game
     const lobby = $('.lobby'), board = $('.board'), counts = $('.counts'), acts = $('.act');
     lobby.hidden = true;
     board.innerHTML = counts.innerHTML = acts.innerHTML = '';
     counts.hidden = true;
+
+    const m = screen === 'game' && s.match, bar = $(".matchbar");
+    bar.hidden = !m || m.len === 1 && due === null;
+    bar.innerHTML = !m ? '' : `<span>Best of ${m.len}</span>${m.len > 1 ? `<b>${NAMES[0]} ${m.wins[0]}, ${NAMES[1]} ${m.wins[1]}</b>` : ''}${due === null ? '' : '<span class="clock" role="timer" aria-label="Time left"></span>'}`;
+    tick();
 
     if (screen === 'menu') {
       say('Ready to play?', G.blurb);
@@ -184,11 +221,15 @@ GN.start = function (id, root, opts = {}) {
       return;
     }
     if (screen !== 'game') {
+      const pick = (f, label, list) => `<p class="lab">${label}</p><div class="seg">${list.map(([v, w]) => `<button data-k="set" data-f="${f}" data-v="${v}" aria-pressed="${+conf[f] === v}">${w}</button>`).join('')}</div>`;
+      const setup = !G.match ? '' : pick('len', 'Match length', [[1, 'Best of 1'], [3, 'Best of 3'], [5, 'Best of 5']])
+        + (me === null ? '<p>One-phone games have no timer.</p>' : pick('timer', 'Timer', [[0, 'Off'], [1, 'On']]) + `<p>${G.match}</p>`);
       const L = {
         host: ['Your game code', `<p class="code">${code}</p><p>On the other phone, open ${G.title.join('')} and tap Join a game with a code.</p>`, msg],
         join: ['Join a game', `<label for="code">Type the code from the other phone</label><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${code}">${btn('go', 'Join', 'gold')}`, msg || '5 letters and numbers.'],
         joining: ['Joining', `<p class="code">${code}</p>`, 'Connecting…'],
-        lobby: ['Connected', `<p>You are ${NAMES[me]}. ${G.lobby || 'A coin flip decides who goes first.'}</p>` + (me === 0 ? btn('begin', 'Start the game', 'gold') : ''), me === 0 ? 'The other phone has joined.' : 'Waiting for the other player to start.'],
+        lobby: ['Connected', `<p>You are ${NAMES[me]}. ${G.lobby || 'A coin flip decides who goes first.'}</p>` + (me === 0 ? setup + btn('begin', 'Start the game', 'gold') : ''), me === 0 ? 'The other phone has joined.' : 'Waiting for the other player to start.'],
+        setup: ['Set up the match', setup + btn('begin', 'Start the game', 'gold'), 'Two players, sharing this phone.'],
         lost: ['Not connected', '', msg]
       }[screen];
       say(L[0], L[2]);
@@ -206,8 +247,9 @@ GN.start = function (id, root, opts = {}) {
     }
     if (over) {
       const w = over.win;
-      say(w > 1 ? "It's a draw" : GN.piece(w) + (me === null ? `${NAMES[w]} wins` : w === me ? 'You win' : 'You lose'),
-        over.why + (gone ? ' The other player has left.' : me === 1 ? ' The other player can start a new game.' : ''));
+      const what = !m || m.len === 1 ? '' : done(m) ? ' the match' : ' this game';
+      say(w > 1 ? over.title || "It's a draw" : GN.piece(w) + (me === null ? `${NAMES[w]} wins` : w === me ? 'You win' : 'You lose') + what,
+        over.why + (gone ? ' The other player has left.' : me === 1 ? (midMatch() ? ' The other player starts the next game.' : ' The other player can start a new game.') : ''));
     } else if (mine) {
       const [t, h] = G.status(s, ui, who);
       say(GN.piece(who) + `${me === null ? NAMES[who] : 'Your turn'}: ${t}`, s.note + h);
@@ -219,7 +261,7 @@ GN.start = function (id, root, opts = {}) {
     if (c) counts.innerHTML = [0, 1].map(o => `<div class="${!over && may(s, o) ? 'on' : ''}">${GN.piece(o)}<b>${NAMES[o]}${o === me ? ' (you)' : ''}</b>${c.map(([l, v]) => `<em>${l}</em><strong>${v[o]}</strong>`).join('')}</div>`).join('');
 
     let h = '';
-    if (over && me !== 1 && !gone) h += btn('again', 'Play again', 'gold wide');
+    if (over && me !== 1 && !gone) h += btn('again', !m ? 'Play again' : done(m) ? 'Rematch' : over.win > 1 ? 'Replay this game' : 'Start next game', 'gold wide');
     if (mine) for (const b of G.buttons?.(s, ui, who) || []) h += `<button class="btn ${b.cls || ''}" data-b="${b.id}"${b.off ? ' disabled' : ''}>${b.label}</button>`;
     const undo = me === null && G.undo;
     if (undo) h += `<button class="btn" data-k="undo"${past.length ? '' : ' disabled'}>Undo</button>`;
@@ -237,15 +279,16 @@ GN.start = function (id, root, opts = {}) {
     if (d.tab) { tab = d.tab; draw(); return; }
     const wasSure = sure; sure = false;
     if (d.k) ({
-      local() { me = null; newGame(); },
+      local() { me = null; if (G.match) screen = 'setup'; else newGame(); },
+      set() { conf[d.f] = d.f === 'len' ? +d.v : d.v === '1'; },
       host: () => hostGame(),
       join() { screen = 'join'; code = msg = ''; draw(); $('#code').focus(); },
       go: joinGame,
       begin() { newGame(); sendState(); },
-      again() { newGame(); if (me === 0) sendState(); },
+      again() { if (s.match && done(s.match)) { s = null; due = step = null; screen = me === null ? 'setup' : 'lobby'; send({ t: 'lobby' }); return; } newGame(); if (me === 0) sendState(); },
       uncover() { cover = false; },
       undo() { if (past.length) { s = past.pop(); ui = {}; } },
-      quit() { if (screen !== 'game' || s.over || wasSure) reset('menu'); else sure = true; }
+      quit() { if (screen !== 'game' || s.over && !midMatch() || wasSure) reset('menu'); else sure = true; }
     })[d.k]();
     else if (screen === 'game' && !cover && !busy) {
       const who = viewer();
